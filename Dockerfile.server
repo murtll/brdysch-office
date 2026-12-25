@@ -1,0 +1,27 @@
+# syntax=docker/dockerfile:1
+
+FROM node:24.18.0-alpine AS build
+WORKDIR /app
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY tsconfig.json tsconfig.server.json ./
+COPY shared ./shared
+COPY server ./server
+COPY scripts ./scripts
+RUN pnpm exec tsc -p tsconfig.server.json --noEmit
+
+FROM node:24.18.0-alpine AS runtime
+WORKDIR /app
+ENV NODE_ENV=production
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --prod --frozen-lockfile
+COPY tsconfig.json tsconfig.server.json ./
+COPY shared ./shared
+COPY server ./server
+COPY scripts ./scripts
+RUN chown -R node:node /app
+USER node
+EXPOSE 3000
+CMD ["node", "--env-file-if-exists=.env", "--import", "tsx", "server/index.ts"]

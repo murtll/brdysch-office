@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:17.10-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: brdysch_office
+    ports:
+      # 5433 on host to avoid colliding with brdysch's postgres on 5432
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d brdysch_office"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  dev:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    depends_on:
+      db:
+        condition: service_healthy
+    working_dir: /app
+    command: pnpm run dev
+    volumes:
+      - .:/app
+      # Keep Linux-native container dependencies separate from host node_modules
+      - dev_node_modules:/app/node_modules
+    ports:
+      # Avoid colliding with brdysch (3000 / 5173 / 8080)
+      - "3001:3000"
+      - "5174:5173"
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/brdysch_office
+      PORT: 3000
+      ID_SERVICE_URL: ${ID_SERVICE_URL:-http://host.docker.internal:3002}
+      ID_PUBLIC_URL: ${ID_PUBLIC_URL:-http://localhost:5175}
+
+volumes:
+  pgdata:
+  dev_node_modules:

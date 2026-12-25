@@ -1,0 +1,13 @@
+node_modules
+dist
+data
+.npm-cache
+.pnpm-store
+.home
+.DS_Store
+*.log
+.env
+.mcp.json
+
+*.rtb
+*.unidraw

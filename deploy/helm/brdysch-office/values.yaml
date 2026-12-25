@@ -1,0 +1,96 @@
+# Default values for the Brdysch Office application chart.
+# PostgreSQL is deployed separately (e.g. shared cluster instance in brdysch-infra);
+# wire the app through `database` and `server.extraEnv` below.
+
+nameOverride: ""
+fullnameOverride: ""
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+server:
+  # Auth rate limiter is in-process, and the teacher cabinet is lightweight; 1 replica fits well.
+  replicas: 1
+  image:
+    repository: ghcr.io/murtll/brdysch-office-server
+    # Empty = use the chart's appVersion (CI pushes tag X.Y.Z alongside the chart).
+    tag: ""
+    pullPolicy: IfNotPresent
+  idServiceUrl: http://brdysch-id-server.brdysch-id.svc.cluster.local:3000
+  idPublicUrl: https://id.brdysch.online
+  extraEnv: []
+  extraEnvFrom: []
+  podAnnotations: {}
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 384Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+client:
+  replicas: 1
+  image:
+    repository: ghcr.io/murtll/brdysch-office-client
+    tag: ""
+    pullPolicy: IfNotPresent
+  serverUrl: ""
+  podAnnotations: {}
+  podSecurityContext:
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+database:
+  existingSecret: ""
+  existingSecretKey: DATABASE_URL
+  url: ""
+  host: postgresql.postgres.svc.cluster.local
+  port: 5432
+  name: brdysch_office
+  user: brdysch_office
+  password: ""
+  passwordSecret: ""
+  passwordKey: password
+  sslMode: ""
+
+ingress:
+  enabled: true
+  className: traefik
+  host: office.brdysch.online
+  clusterIssuer: letsencrypt
+  annotations: {}
+  tls:
+    enabled: true
+    secretName: ""
