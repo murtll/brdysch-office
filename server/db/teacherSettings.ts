@@ -83,6 +83,12 @@ export async function deleteTeacherData(userId: string): Promise<void> {
     await trx.deleteFrom("lesson_occurrences").where("teacher_id", "=", userId).execute();
     await trx.deleteFrom("lesson_series").where("teacher_id", "=", userId).execute();
     await trx.deleteFrom("students").where("teacher_id", "=", userId).execute();
+    await trx.deleteFrom("teacher_invites").where("teacher_id", "=", userId).execute();
+    await trx
+      .updateTable("students")
+      .set({ student_user_id: null })
+      .where("student_user_id", "=", userId)
+      .execute();
     await trx.deleteFrom("teacher_settings").where("user_id", "=", userId).execute();
   });
 }

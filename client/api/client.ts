@@ -18,6 +18,11 @@ const FALLBACK_TEXT: Record<ApiErrorCode, string> = {
   not_found: "Not found.",
   validation_error: "Check the values you entered.",
   conflict: "That action conflicts with the current state.",
+  invite_invalid: "This invite link is not valid.",
+  invite_expired: "This invite link has expired.",
+  invite_revoked: "This invite link was revoked.",
+  invite_exhausted: "This invite link has reached its use limit.",
+  already_member: "You are already linked to this teacher.",
   unsupported_media_type: "Unsupported request format.",
   internal_error: "Something went wrong. Try again.",
 };

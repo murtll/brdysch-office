@@ -72,3 +72,7 @@ export async function adjustStudentBalance(
 export async function deleteStudent(id: string): Promise<void> {
   await api.del(`/students/${encodeURIComponent(id)}`);
 }
+
+export async function createStudentInvite(id: string): Promise<{ url: string }> {
+  return api.post<{ url: string }>(`/students/${encodeURIComponent(id)}/invite`);
+}

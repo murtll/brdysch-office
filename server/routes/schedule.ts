@@ -9,13 +9,17 @@ import { CreateLessonBody, SERIES_OCCURRENCE_PARAMS, UpdateLessonBody } from "./
 export async function scheduleRoutes(app: FastifyInstance): Promise<void> {
   app.get("/schedule", async (request, reply) => {
     const user = await requireUser(request, reply);
-    const query = request.query as { from?: string; to?: string; studentId?: string };
+    const query = request.query as { from?: string; to?: string; studentId?: string; teacherId?: string };
     const from = Number(query.from);
     const to = Number(query.to);
     if (!Number.isFinite(from) || !Number.isFinite(to)) {
       throw new ApiError("validation_error", "Query parameters 'from' and 'to' must be timestamps");
     }
-    return getSchedule(user.id, from, to, query.studentId || undefined);
+    return getSchedule(user.id, from, to, {
+      studentId: query.studentId || undefined,
+      teacherId: query.teacherId || undefined,
+      viewerName: user.name,
+    });
   });
 
   app.post("/schedule/settle", async (request, reply) => {

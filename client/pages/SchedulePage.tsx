@@ -7,14 +7,17 @@ import type {
   EditScope,
   ScheduleSummary,
   Student,
+  TeacherRelation,
 } from "@shared/types";
 import { clsx } from "clsx";
-import { ChevronLeft, ChevronRight, Plus, UserPlus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Plus, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { describeApiError } from "@/api/client";
+import { getReferralInvite } from "@/api/invites";
 import { deleteLesson, fetchSchedule, updateLesson } from "@/api/schedule";
 import { listStudents } from "@/api/students";
+import { listTeachers } from "@/api/teachers";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -74,8 +77,10 @@ export function SchedulePage() {
   const [viewMode, setViewMode] = useState<CalendarViewMode>("week");
   const [anchorMs, setAnchorMs] = useState(() => Date.now());
   const [selectedStudentId, setSelectedStudentId] = useState<string>("");
+  const [selectedTeacherId, setSelectedTeacherId] = useState<string>("");
 
   const [students, setStudents] = useState<Student[]>([]);
+  const [teachers, setTeachers] = useState<TeacherRelation[]>([]);
   const [lessons, setLessons] = useState<CalendarLesson[]>([]);
   const [summary, setSummary] = useState<ScheduleSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -119,19 +124,24 @@ export function SchedulePage() {
   const refresh = useCallback(async () => {
     setError(null);
     try {
-      const [sched, stuList] = await Promise.all([
-        fetchSchedule(range.from, range.to, selectedStudentId || undefined),
+      const [sched, stuList, teacherList] = await Promise.all([
+        fetchSchedule(range.from, range.to, {
+          studentId: selectedStudentId || undefined,
+          teacherId: selectedTeacherId || undefined,
+        }),
         listStudents(false),
+        listTeachers(),
       ]);
       setLessons(sched.lessons);
       setSummary(sched.summary);
       setStudents(stuList);
+      setTeachers(teacherList);
     } catch (err) {
       setError(describeApiError(err));
     } finally {
       setLoading(false);
     }
-  }, [range.from, range.to, selectedStudentId]);
+  }, [range.from, range.to, selectedStudentId, selectedTeacherId]);
 
   useEffect(() => {
     void refresh();
@@ -164,6 +174,16 @@ export function SchedulePage() {
     setLessonModalOpen(true);
   };
 
+  const copyReferral = async () => {
+    try {
+      const inv = await getReferralInvite();
+      await navigator.clipboard.writeText(`${window.location.origin}${inv.url}`).catch(() => undefined);
+      pushToast({ message: "Student referral link copied.", tone: "info" });
+    } catch (err) {
+      pushToast({ message: describeApiError(err), tone: "error" });
+    }
+  };
+
   const commitMove = async (
     lesson: CalendarLesson,
     nextStartAt: number,
@@ -186,6 +206,7 @@ export function SchedulePage() {
   };
 
   const handleQuickReschedule = (lesson: CalendarLesson, nextStartAt: number, nextDurationMin: number) => {
+    if (lesson.viewerRole !== "teacher") return;
     if (!lesson.isRecurring) {
       void commitMove(lesson, nextStartAt, nextDurationMin, "single");
       return;
@@ -194,6 +215,7 @@ export function SchedulePage() {
   };
 
   const handleDeleteRequest = (lesson: CalendarLesson) => {
+    if (lesson.viewerRole !== "teacher") return;
     setPendingDelete(lesson);
   };
 
@@ -211,6 +233,7 @@ export function SchedulePage() {
   };
 
   const studentById = useMemo(() => new Map(students.map((s) => [s.id, s])), [students]);
+  const teacherById = useMemo(() => new Map(teachers.map((t) => [t.teacherId, t])), [teachers]);
 
   return (
     <AppShell
@@ -226,72 +249,88 @@ export function SchedulePage() {
       }
     >
       <div className="mx-auto flex h-[calc(100vh-3.5rem)] w-full max-w-7xl flex-col gap-4 px-4 py-4 sm:px-5 lg:flex-row">
-        {/* Left sidebar: period summary + student filter */}
-        <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-64">
+        {/* Left sidebar */}
+        <aside className="flex w-full shrink-0 flex-col gap-4 overflow-y-auto lg:w-64">
           {summary ? (
             <div className="rounded-md border border-line bg-surface p-3.5 shadow-xs">
               <div className="text-[11px] font-medium uppercase tracking-wide text-ink-muted">
                 This {viewMode}
               </div>
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <div>
-                  <div className="text-[11px] text-ink-muted">Completed</div>
-                  <div className="text-sm font-semibold tabular-nums text-success">
-                    {formatMoney(summary.earnedCents, currency)}
+              {students.length > 0 ? (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <div>
+                    <div className="text-[11px] text-ink-muted">Completed</div>
+                    <div className="text-sm font-semibold tabular-nums text-success">
+                      {formatMoney(summary.earnedCents, currency)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-ink-muted">Scheduled</div>
+                    <div className="text-sm font-semibold tabular-nums text-ink">
+                      {formatMoney(summary.expectedCents, currency)}
+                    </div>
                   </div>
                 </div>
-                <div>
-                  <div className="text-[11px] text-ink-muted">Scheduled</div>
-                  <div className="text-sm font-semibold tabular-nums text-ink">
-                    {formatMoney(summary.expectedCents, currency)}
-                  </div>
-                </div>
-              </div>
-              <div className="mt-2 border-t border-line pt-2 text-[12px] text-ink-muted">
+              ) : null}
+              <div className={clsx("text-[12px] text-ink-muted", students.length > 0 ? "mt-2 border-t border-line pt-2" : "mt-1.5")}>
                 {summary.totalLessons} {summary.totalLessons === 1 ? "lesson" : "lessons"}
                 {summary.cancelledLessons > 0 ? ` · ${summary.cancelledLessons} cancelled` : ""}
               </div>
             </div>
           ) : null}
 
-          <div className="flex min-h-0 flex-1 flex-col rounded-md border border-line bg-surface shadow-xs">
+          <div className="flex flex-col rounded-md border border-line bg-surface shadow-xs">
             <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5">
-              <span className="text-[13px] font-semibold text-ink">Students</span>
-              <button
-                type="button"
-                onClick={() => setStudentModalOpen(true)}
-                title="Add student"
-                aria-label="Add student"
-                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-sm text-ink-muted hover:bg-surface-muted hover:text-ink"
-              >
-                <UserPlus size={14} />
-              </button>
+              <span className="text-[13px] font-semibold text-ink">My students</span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => void copyReferral()}
+                  title="Copy referral invite link"
+                  aria-label="Copy referral invite link"
+                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-sm text-ink-muted hover:bg-surface-muted hover:text-ink"
+                >
+                  <Copy size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStudentModalOpen(true)}
+                  title="Add student"
+                  aria-label="Add student"
+                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-sm text-ink-muted hover:bg-surface-muted hover:text-ink"
+                >
+                  <UserPlus size={14} />
+                </button>
+              </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-1.5">
+            <div className="max-h-60 overflow-y-auto p-1.5">
               <button
                 type="button"
-                onClick={() => setSelectedStudentId("")}
+                onClick={() => {
+                  setSelectedStudentId("");
+                  setSelectedTeacherId("");
+                }}
                 className={clsx(
                   "flex w-full cursor-pointer items-center justify-between rounded-sm px-2.5 py-1.5 text-left text-[13px]",
-                  selectedStudentId === ""
+                  selectedStudentId === "" && selectedTeacherId === ""
                     ? "bg-accent-soft font-medium text-accent-ink"
                     : "text-ink-soft hover:bg-surface-muted",
                 )}
               >
-                <span>All students</span>
-                <span className="text-[11px] tabular-nums opacity-75">{students.length}</span>
+                <span>All lessons</span>
+                <span className="text-[11px] tabular-nums opacity-75">{students.length + teachers.length}</span>
               </button>
 
               {students.length === 0 && !loading ? (
-                <div className="px-2.5 py-4 text-center text-[12px] text-ink-muted">
+                <div className="px-2.5 py-3 text-center text-[12px] text-ink-muted">
                   No students yet.{" "}
                   <button
                     type="button"
                     onClick={() => setStudentModalOpen(true)}
                     className="cursor-pointer font-medium text-accent hover:underline"
                   >
-                    Add your first student
+                    Add student
                   </button>
                 </div>
               ) : null}
@@ -309,7 +348,10 @@ export function SchedulePage() {
                   >
                     <button
                       type="button"
-                      onClick={() => setSelectedStudentId(active ? "" : stu.id)}
+                      onClick={() => {
+                        setSelectedTeacherId("");
+                        setSelectedStudentId(active ? "" : stu.id);
+                      }}
                       className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
                     >
                       <span className="h-2.5 w-2.5 shrink-0 rounded-pill" style={{ backgroundColor: meta.dot }} />
@@ -333,10 +375,58 @@ export function SchedulePage() {
 
             <div className="border-t border-line px-3 py-2 text-[12px]">
               <Link to="/students" className="font-medium text-accent hover:underline">
-                Manage students & balances
+                Manage students & invites
               </Link>
             </div>
           </div>
+
+          {teachers.length > 0 ? (
+            <div className="flex flex-col rounded-md border border-line bg-surface shadow-xs">
+              <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5">
+                <span className="text-[13px] font-semibold text-ink">My teachers</span>
+                <Link to="/teachers" className="text-[11px] font-medium text-accent hover:underline">
+                  All
+                </Link>
+              </div>
+              <div className="max-h-52 overflow-y-auto p-1.5">
+                {teachers.map((t) => {
+                  const active = selectedTeacherId === t.teacherId;
+                  const meta = STUDENT_COLOR_META[t.color];
+                  return (
+                    <div
+                      key={t.studentRecordId}
+                      className={clsx(
+                        "mt-0.5 flex items-center justify-between gap-1 rounded-sm px-2 py-1.5 text-[13px]",
+                        active ? "bg-accent-soft text-accent-ink" : "text-ink-soft hover:bg-surface-muted",
+                      )}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedStudentId("");
+                          setSelectedTeacherId(active ? "" : t.teacherId);
+                        }}
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+                      >
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-pill" style={{ backgroundColor: meta.dot }} />
+                        <span className="truncate font-medium">{t.teacherName}</span>
+                      </button>
+                      <Link
+                        to={`/teachers/${t.studentRecordId}`}
+                        title="View balance & history"
+                        className={clsx(
+                          "shrink-0 rounded-xs px-1.5 py-0.5 text-[11px] font-medium tabular-nums hover:bg-surface",
+                          t.balanceCents < 0 ? "text-danger" : "text-ink-muted",
+                        )}
+                      >
+                        {formatMoney(t.balanceCents, t.currency)}
+                      </Link>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
         </aside>
 
         {/* Main calendar workspace */}
@@ -452,7 +542,9 @@ export function SchedulePage() {
       <LessonDetailModal
         lesson={detailLesson}
         student={detailLesson ? (studentById.get(detailLesson.studentId) ?? null) : null}
+        teacherRelation={detailLesson ? (teacherById.get(detailLesson.teacherId) ?? null) : null}
         currency={currency}
+        timeZone={timeZone}
         onClose={() => setDetailLesson(null)}
         onEdit={(lesson) => {
           setEditingLesson(lesson);

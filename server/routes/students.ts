@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { requireUser } from "../auth/session";
+import { createStudentInvite } from "../services/invites";
 import {
   adjustStudentBalance,
   createStudent,
@@ -73,6 +74,12 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const body = request.body as { deltaCents: number; note?: string };
     return adjustStudentBalance(user.id, id, body.deltaCents, body.note);
+  });
+
+  app.post("/students/:id/invite", { schema: { params: ID_PARAM } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
+    const { id } = request.params as { id: string };
+    return createStudentInvite(user.id, id);
   });
 
   app.delete("/students/:id", { schema: { params: ID_PARAM } }, async (request, reply) => {

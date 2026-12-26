@@ -2,9 +2,12 @@ import { useEffect, type ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { FullPageSpinner } from "@/components/Spinner";
 import { AccountPage } from "@/pages/AccountPage";
+import { InvitePage } from "@/pages/InvitePage";
 import { SchedulePage } from "@/pages/SchedulePage";
 import { StudentDetailPage } from "@/pages/StudentDetailPage";
 import { StudentsPage } from "@/pages/StudentsPage";
+import { TeacherDetailPage } from "@/pages/TeacherDetailPage";
+import { TeachersPage } from "@/pages/TeachersPage";
 import { useAuthStore } from "@/store/authStore";
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -27,6 +30,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
 export function AppRoutes() {
   return (
     <Routes>
+      <Route path="/invite/:token" element={<InvitePage />} />
       <Route path="/" element={<Navigate to="/schedule" replace />} />
       <Route
         path="/schedule"
@@ -49,6 +53,22 @@ export function AppRoutes() {
         element={
           <RequireAuth>
             <StudentDetailPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/teachers"
+        element={
+          <RequireAuth>
+            <TeachersPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/teachers/:teacherRecordId"
+        element={
+          <RequireAuth>
+            <TeacherDetailPage />
           </RequireAuth>
         }
       />

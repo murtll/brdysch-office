@@ -6,6 +6,11 @@ export const ERROR_STATUS: Record<ApiErrorCode, number> = {
   not_found: 404,
   validation_error: 400,
   conflict: 409,
+  invite_invalid: 404,
+  invite_expired: 410,
+  invite_revoked: 410,
+  invite_exhausted: 410,
+  already_member: 409,
   unsupported_media_type: 415,
   internal_error: 500,
 };
@@ -16,6 +21,11 @@ const DEFAULT_MESSAGES: Record<ApiErrorCode, string> = {
   not_found: "Not found",
   validation_error: "Invalid request",
   conflict: "That action is not allowed right now",
+  invite_invalid: "Invite link is not valid",
+  invite_expired: "Invite link has expired",
+  invite_revoked: "Invite link was revoked",
+  invite_exhausted: "Invite link has been used up",
+  already_member: "You are already linked to this teacher",
   unsupported_media_type: "Unsupported media type",
   internal_error: "Something went wrong",
 };

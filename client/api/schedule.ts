@@ -12,10 +12,15 @@ import { api } from "./client";
 export async function fetchSchedule(
   from: number,
   to: number,
-  studentId?: string,
+  filter?: string | { studentId?: string; teacherId?: string },
 ): Promise<{ lessons: CalendarLesson[]; summary: ScheduleSummary }> {
   const params = new URLSearchParams({ from: String(from), to: String(to) });
-  if (studentId) params.set("studentId", studentId);
+  if (typeof filter === "string" && filter) {
+    params.set("studentId", filter);
+  } else if (typeof filter === "object" && filter !== null) {
+    if (filter.studentId) params.set("studentId", filter.studentId);
+    if (filter.teacherId) params.set("teacherId", filter.teacherId);
+  }
   return api.get<{ lessons: CalendarLesson[]; summary: ScheduleSummary }>(`/schedule?${params.toString()}`);
 }
 

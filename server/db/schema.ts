@@ -17,6 +17,7 @@ export interface TeacherSettingsTable {
 export interface StudentsTable {
   id: string;
   teacher_id: string;
+  student_user_id: string | null;
   name: string;
   contact: string;
   notes: string;
@@ -75,10 +76,24 @@ export interface BalanceTransactionsTable {
   created_at: number | string;
 }
 
+export interface TeacherInvitesTable {
+  id: string;
+  teacher_id: string;
+  student_id: string | null;
+  token_hash: string;
+  display_token: string | null;
+  expires_at: number | string | null;
+  max_uses: number | string | null;
+  uses: number | string;
+  revoked: boolean | number;
+  created_at: number | string;
+}
+
 export interface Database {
   teacher_settings: TeacherSettingsTable;
   students: StudentsTable;
   lesson_series: LessonSeriesTable;
   lesson_occurrences: LessonOccurrencesTable;
   balance_transactions: BalanceTransactionsTable;
+  teacher_invites: TeacherInvitesTable;
 }

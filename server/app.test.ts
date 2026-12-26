@@ -17,6 +17,19 @@ vi.mock("./auth/idClient", () => ({
     return user ? { user } : null;
   },
   logoutIdSession: async () => "sid=; Path=/; Max-Age=0",
+  fetchIdUser: async (userId: string) => {
+    for (const u of mockUsers.values()) {
+      if (u.id === userId) return u;
+    }
+    return null;
+  },
+  fetchIdUsersBatch: async (ids: readonly string[]) => {
+    const map = new Map();
+    for (const u of mockUsers.values()) {
+      if (ids.includes(u.id)) map.set(u.id, u);
+    }
+    return map;
+  },
   updateIdTheme: async (userId: string, theme: "light" | "dark") => {
     for (const u of mockUsers.values()) {
       if (u.id === userId) {
@@ -348,5 +361,189 @@ describe("Brdysch Office API", () => {
       "2027-01-13",
       "2027-01-20",
     ]);
+  });
+
+  it("supports two-sided teacher/student referral invites, shared schedule, and read-only student access", async () => {
+    const teacher = createVerifiedTeacher("two-teacher@example.com", "Prof. Elena");
+    const student = createVerifiedTeacher("two-student@example.com", "Ivan Student");
+    const third = createVerifiedTeacher("two-third@example.com", "Mentor Igor");
+
+    // Set teacher currency to USD
+    await app.inject({
+      method: "PATCH",
+      url: "/api/account/currency",
+      headers: { cookie: teacher.cookie },
+      payload: { currency: "USD" },
+    });
+
+    // 1. Teacher gets referral link, rotates it (old link becomes revoked)
+    const ref1 = await app.inject({ method: "GET", url: "/api/invites/referral", headers: { cookie: teacher.cookie } });
+    expect(ref1.statusCode).toBe(200);
+    const oldToken = (ref1.json().invite.url as string).split("/invite/")[1]!;
+
+    const rotated = await app.inject({ method: "POST", url: "/api/invites/referral/rotate", headers: { cookie: teacher.cookie } });
+    expect(rotated.statusCode).toBe(200);
+    const token = (rotated.json().invite.url as string).split("/invite/")[1]!;
+    expect(token).not.toBe(oldToken);
+
+    const oldPreview = await app.inject({ method: "GET", url: `/api/invites/${oldToken}` });
+    expect(oldPreview.statusCode).toBe(410);
+
+    // 2. Public preview works without auth
+    const preview = await app.inject({ method: "GET", url: `/api/invites/${token}` });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json().preview.teacherName).toBe("Prof. Elena");
+
+    // 3. Teacher cannot accept own referral link
+    const selfJoin = await app.inject({
+      method: "POST",
+      url: `/api/invites/${token}/accept`,
+      headers: { cookie: teacher.cookie },
+    });
+    expect(selfJoin.statusCode).toBe(409);
+
+    // 4. Student accepts invite
+    const join = await app.inject({
+      method: "POST",
+      url: `/api/invites/${token}/accept`,
+      headers: { cookie: student.cookie },
+    });
+    expect(join.statusCode).toBe(200);
+    const studentRecordId = join.json().studentRecordId as string;
+    expect(join.json().alreadyLinked).toBe(false);
+
+    // Teacher sees linked student & sets balance + schedules a lesson + private notes
+    await app.inject({
+      method: "PATCH",
+      url: `/api/students/${studentRecordId}`,
+      headers: { cookie: teacher.cookie },
+      payload: { notes: "Private teacher note", defaultRateCents: 3000 },
+    });
+    await app.inject({
+      method: "POST",
+      url: `/api/students/${studentRecordId}/topup`,
+      headers: { cookie: teacher.cookie },
+      payload: { amountCents: 6000, note: "Prepayment" },
+    });
+
+    const startAt = Date.now() + 2 * 24 * 60 * 60 * 1000;
+    const lessonRes = await app.inject({
+      method: "POST",
+      url: "/api/schedule/lessons",
+      headers: { cookie: teacher.cookie },
+      payload: {
+        studentId: studentRecordId,
+        title: "Speaking Club",
+        startAt,
+        durationMin: 60,
+        priceCents: 3000,
+        timezone: "UTC",
+        recurrenceKind: "none",
+      },
+    });
+    expect(lessonRes.statusCode).toBe(201);
+    const seriesId = lessonRes.json().series.id as string;
+    const dateKey = new Date(startAt).toISOString().slice(0, 10);
+
+    // 5. Student sees teacher & balance in /api/teachers and /api/teachers/:id (without teacher private notes)
+    const teachersRes = await app.inject({ method: "GET", url: "/api/teachers", headers: { cookie: student.cookie } });
+    expect(teachersRes.statusCode).toBe(200);
+    expect(teachersRes.json().teachers).toHaveLength(1);
+    expect(teachersRes.json().teachers[0]).toMatchObject({
+      teacherName: "Prof. Elena",
+      currency: "USD",
+      balanceCents: 6000,
+    });
+
+    const detailRes = await app.inject({
+      method: "GET",
+      url: `/api/teachers/${studentRecordId}`,
+      headers: { cookie: student.cookie },
+    });
+    expect(detailRes.statusCode).toBe(200);
+    expect(detailRes.json().teacher.notes).toBeUndefined();
+    expect(detailRes.json().transactions).toHaveLength(1);
+    expect(detailRes.json().lessons).toHaveLength(1);
+
+    // 6. Student sees lesson in /api/schedule as viewerRole="student", and CANNOT edit/delete/topup it
+    const stuSched = await app.inject({
+      method: "GET",
+      url: `/api/schedule?from=${startAt - 86_400_000}&to=${startAt + 86_400_000}`,
+      headers: { cookie: student.cookie },
+    });
+    expect(stuSched.statusCode).toBe(200);
+    expect(stuSched.json().lessons).toHaveLength(1);
+    expect(stuSched.json().lessons[0]).toMatchObject({
+      viewerRole: "student",
+      teacherName: "Prof. Elena",
+      currency: "USD",
+      title: "Speaking Club",
+    });
+
+    const forbiddenEdit = await app.inject({
+      method: "PATCH",
+      url: `/api/schedule/lessons/${seriesId}/${dateKey}`,
+      headers: { cookie: student.cookie },
+      payload: { scope: "single", priceCents: 0 },
+    });
+    expect(forbiddenEdit.statusCode).toBe(404);
+
+    const forbiddenTopup = await app.inject({
+      method: "POST",
+      url: `/api/students/${studentRecordId}/topup`,
+      headers: { cookie: student.cookie },
+      payload: { amountCents: 99999 },
+    });
+    expect(forbiddenTopup.statusCode).toBe(404);
+
+    // 7. Same person (student) can ALSO be a teacher to someone else (third) and see both in one schedule
+    const myManualStu = await app.inject({
+      method: "POST",
+      url: "/api/students",
+      headers: { cookie: student.cookie },
+      payload: { name: "Igor Pupil", defaultRateCents: 1000_00, initialBalanceCents: 2000_00 },
+    });
+    const manualId = myManualStu.json().student.id as string;
+
+    const targetedInvite = await app.inject({
+      method: "POST",
+      url: `/api/students/${manualId}/invite`,
+      headers: { cookie: student.cookie },
+    });
+    expect(targetedInvite.statusCode).toBe(200);
+    const targetedToken = (targetedInvite.json().url as string).split("/invite/")[1]!;
+
+    const thirdJoin = await app.inject({
+      method: "POST",
+      url: `/api/invites/${targetedToken}/accept`,
+      headers: { cookie: third.cookie },
+    });
+    expect(thirdJoin.statusCode).toBe(200);
+    expect(thirdJoin.json().studentRecordId).toBe(manualId);
+
+    // Create a teaching lesson for "student" user as well
+    await app.inject({
+      method: "POST",
+      url: "/api/schedule/lessons",
+      headers: { cookie: student.cookie },
+      payload: {
+        studentId: manualId,
+        title: "Teaching Igor",
+        startAt: startAt + 2 * 3600_000,
+        durationMin: 60,
+        priceCents: 1000_00,
+        timezone: "UTC",
+        recurrenceKind: "none",
+      },
+    });
+
+    const combinedSched = await app.inject({
+      method: "GET",
+      url: `/api/schedule?from=${startAt - 86_400_000}&to=${startAt + 86_400_000}`,
+      headers: { cookie: student.cookie },
+    });
+    expect(combinedSched.statusCode).toBe(200);
+    const roles = (combinedSched.json().lessons as Array<{ viewerRole: string }>).map((l) => l.viewerRole);
+    expect(roles).toEqual(["student", "teacher"]);
   });
 });

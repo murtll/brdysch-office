@@ -110,7 +110,7 @@ export function MonthGrid({
                         {formatTimeShort(lesson.startAt, timeZone)}
                       </span>
                       <span className="truncate font-medium text-ink">
-                        {lesson.title || lesson.studentName}
+                        {lesson.title || (lesson.viewerRole === "student" ? lesson.teacherName : lesson.studentName)}
                       </span>
                       {lesson.status === "completed" ? (
                         <Check size={10} className="ml-auto shrink-0 text-success" />

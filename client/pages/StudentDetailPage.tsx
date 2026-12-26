@@ -2,11 +2,11 @@ import { STUDENT_COLOR_META } from "@shared/constants";
 import { formatMoney } from "@shared/money";
 import type { BalanceTransaction, CalendarLesson, Student, TransactionKind } from "@shared/types";
 import { clsx } from "clsx";
-import { ArrowLeft, CalendarPlus, Check, Pencil, Plus, SlidersHorizontal, XCircle } from "lucide-react";
+import { ArrowLeft, CalendarPlus, Check, Link2, Pencil, Plus, SlidersHorizontal, UserCheck, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { describeApiError } from "@/api/client";
-import { getStudentDetail } from "@/api/students";
+import { createStudentInvite, getStudentDetail } from "@/api/students";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
 import { Spinner } from "@/components/Spinner";
@@ -16,6 +16,7 @@ import { StudentFormModal } from "@/features/students/StudentFormModal";
 import { TopUpModal } from "@/features/students/TopUpModal";
 import { formatDateTime } from "@/lib/format";
 import { useAuthStore } from "@/store/authStore";
+import { useUiStore } from "@/store/uiStore";
 
 const TX_LABEL: Record<TransactionKind, string> = {
   topup: "Top-up",
@@ -29,6 +30,7 @@ export function StudentDetailPage() {
   const user = useAuthStore((s) => s.user);
   const currency = user?.currency ?? "RUB";
   const timeZone = user?.timezone ?? "UTC";
+  const pushToast = useUiStore((s) => s.pushToast);
 
   const [student, setStudent] = useState<Student | null>(null);
   const [transactions, setTransactions] = useState<BalanceTransaction[]>([]);
@@ -115,9 +117,32 @@ export function StudentDetailPage() {
                       </p>
                     </div>
                   </div>
-                  <Button size="sm" icon={<Pencil size={13} />} onClick={() => setEditOpen(true)}>
-                    Edit
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    {student.studentUserId ? (
+                      <span className="inline-flex items-center gap-1 rounded-sm border border-line bg-surface-sunken px-2 py-1 text-[12px] text-success">
+                        <UserCheck size={13} /> Linked
+                      </span>
+                    ) : (
+                      <Button
+                        size="sm"
+                        icon={<Link2 size={13} />}
+                        onClick={async () => {
+                          try {
+                            const res = await createStudentInvite(student.id);
+                            await navigator.clipboard.writeText(`${window.location.origin}${res.url}`).catch(() => undefined);
+                            pushToast({ message: "Student invite link copied.", tone: "info" });
+                          } catch (err) {
+                            pushToast({ message: describeApiError(err), tone: "error" });
+                          }
+                        }}
+                      >
+                        Invite link
+                      </Button>
+                    )}
+                    <Button size="sm" icon={<Pencil size={13} />} onClick={() => setEditOpen(true)}>
+                      Edit
+                    </Button>
+                  </div>
                 </div>
 
                 {student.notes ? (

@@ -1,12 +1,25 @@
 import { STUDENT_COLOR_META } from "@shared/constants";
 import { formatMoney } from "@shared/money";
-import type { Student } from "@shared/types";
+import type { ReferralInvite, Student } from "@shared/types";
 import { clsx } from "clsx";
-import { Archive, ArchiveRestore, Pencil, Plus, Search, Trash2, Wallet } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  Copy,
+  Link2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  UserCheck,
+  Wallet,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { describeApiError } from "@/api/client";
-import { deleteStudent, listStudents, updateStudent } from "@/api/students";
+import { getReferralInvite, rotateReferralInvite } from "@/api/invites";
+import { createStudentInvite, deleteStudent, listStudents, updateStudent } from "@/api/students";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -25,6 +38,8 @@ export function StudentsPage() {
   const currency = user?.currency ?? "RUB";
 
   const [students, setStudents] = useState<Student[] | null>(null);
+  const [referral, setReferral] = useState<ReferralInvite | null>(null);
+  const [rotatingRef, setRotatingRef] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<FilterTab>("active");
@@ -38,7 +53,9 @@ export function StudentsPage() {
   const refresh = useCallback(async () => {
     setError(null);
     try {
-      setStudents(await listStudents(true));
+      const [list, inv] = await Promise.all([listStudents(true), getReferralInvite()]);
+      setStudents(list);
+      setReferral(inv);
     } catch (err) {
       setError(describeApiError(err));
     }
@@ -71,6 +88,37 @@ export function StudentsPage() {
     });
   }, [students, tab, search]);
 
+  const copyReferral = async () => {
+    if (!referral) return;
+    const full = `${window.location.origin}${referral.url}`;
+    await navigator.clipboard.writeText(full).catch(() => undefined);
+    pushToast({ message: "Referral invite link copied.", tone: "info" });
+  };
+
+  const rotateReferral = async () => {
+    setRotatingRef(true);
+    try {
+      const next = await rotateReferralInvite();
+      setReferral(next);
+      pushToast({ message: "Previous referral link revoked; new link ready.", tone: "info" });
+    } catch (err) {
+      pushToast({ message: describeApiError(err), tone: "error" });
+    } finally {
+      setRotatingRef(false);
+    }
+  };
+
+  const copyStudentLink = async (stu: Student) => {
+    try {
+      const res = await createStudentInvite(stu.id);
+      const full = `${window.location.origin}${res.url}`;
+      await navigator.clipboard.writeText(full).catch(() => undefined);
+      pushToast({ message: `Invite link for ${stu.name} copied.`, tone: "info" });
+    } catch (err) {
+      pushToast({ message: describeApiError(err), tone: "error" });
+    }
+  };
+
   const toggleArchive = async (stu: Student) => {
     try {
       await updateStudent(stu.id, { archived: stu.archivedAt === null });
@@ -94,6 +142,8 @@ export function StudentsPage() {
     }
   };
 
+  const referralUrl = referral ? `${window.location.origin}${referral.url}` : "";
+
   return (
     <AppShell
       primaryAction={
@@ -111,6 +161,34 @@ export function StudentsPage() {
       }
     >
       <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-5">
+        {/* Referral invite banner */}
+        {referral ? (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-surface px-4 py-3 shadow-xs">
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-semibold text-ink">Student referral link</div>
+              <p className="truncate text-[12px] text-ink-muted">
+                Share this link so students can sign up and automatically join your list:{" "}
+                <span className="font-mono text-ink-soft">{referralUrl}</span>
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button size="sm" icon={<Copy size={13} />} onClick={() => void copyReferral()}>
+                Copy link
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<RefreshCw size={13} />}
+                disabled={rotatingRef}
+                onClick={() => void rotateReferral()}
+                title="Revoke current link and generate a new one"
+              >
+                Reset
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
         {/* Summary strip */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-md border border-line bg-surface p-3.5 shadow-xs">
@@ -202,7 +280,7 @@ export function StudentsPage() {
             </p>
             <p className="max-w-sm text-[13px] text-ink-muted">
               {students.length === 0
-                ? "Add students to track their balances, default lesson prices, and schedule."
+                ? "Add students manually or share your referral invite link above."
                 : "Try clearing your search or switching tabs."}
             </p>
             {students.length === 0 ? (
@@ -240,10 +318,20 @@ export function StudentsPage() {
                   return (
                     <tr key={stu.id} className="hover:bg-surface-sunken/70">
                       <td className="px-4 py-3">
-                        <Link to={`/students/${stu.id}`} className="flex items-center gap-2.5 font-medium text-ink hover:underline">
-                          <span className="h-2.5 w-2.5 shrink-0 rounded-pill" style={{ backgroundColor: meta.dot }} />
-                          <span>{stu.name}</span>
-                        </Link>
+                        <div className="flex items-center gap-2.5">
+                          <Link
+                            to={`/students/${stu.id}`}
+                            className="flex items-center gap-2.5 font-medium text-ink hover:underline"
+                          >
+                            <span className="h-2.5 w-2.5 shrink-0 rounded-pill" style={{ backgroundColor: meta.dot }} />
+                            <span>{stu.name}</span>
+                          </Link>
+                          {stu.studentUserId ? (
+                            <span title="Linked to student account" className="text-success">
+                              <UserCheck size={13} />
+                            </span>
+                          ) : null}
+                        </div>
                       </td>
                       <td className="hidden px-4 py-3 text-ink-muted sm:table-cell">
                         {stu.contact || "—"}
@@ -274,13 +362,20 @@ export function StudentsPage() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1">
-                          <Button
-                            size="sm"
-                            icon={<Wallet size={13} />}
-                            onClick={() => setTopUpTarget(stu)}
-                          >
+                          <Button size="sm" icon={<Wallet size={13} />} onClick={() => setTopUpTarget(stu)}>
                             Top up
                           </Button>
+                          {!stu.studentUserId ? (
+                            <button
+                              type="button"
+                              title="Copy invite link for this student"
+                              aria-label={`Invite ${stu.name}`}
+                              onClick={() => void copyStudentLink(stu)}
+                              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-sm text-ink-muted hover:bg-surface-muted hover:text-ink"
+                            >
+                              <Link2 size={14} />
+                            </button>
+                          ) : null}
                           <button
                             type="button"
                             title="Edit student"

@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { Calendar, LogOut, Moon, Sun, Users } from "lucide-react";
+import { Calendar, GraduationCap, LogOut, Moon, Sun, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { updateAccountTheme } from "@/api/account";
@@ -82,6 +82,20 @@ export function AppShell({ primaryAction, children }: AppShellProps) {
               >
                 <Users size={14} />
                 Students
+              </NavLink>
+              <NavLink
+                to="/teachers"
+                className={({ isActive }) =>
+                  clsx(
+                    "inline-flex h-8 items-center gap-1.5 rounded-sm px-2.5 text-[13px] font-medium transition-colors",
+                    isActive
+                      ? "bg-accent-soft text-accent-ink"
+                      : "text-ink-soft hover:bg-surface-muted hover:text-ink",
+                  )
+                }
+              >
+                <GraduationCap size={14} />
+                Teachers
               </NavLink>
             </nav>
           </div>

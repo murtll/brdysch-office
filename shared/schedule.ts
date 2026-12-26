@@ -1,6 +1,9 @@
 import { MAX_OCCURRENCES_EXPANSION } from "./constants";
+import { DEFAULT_CURRENCY } from "./constants";
 import type {
   CalendarLesson,
+  CurrencyCode,
+  LessonViewerRole,
   LessonOccurrenceOverride,
   LessonSeries,
   Student,
@@ -243,12 +246,19 @@ export function generateNominalSlots(
   return slots;
 }
 
+export interface LessonContext {
+  viewerRole?: LessonViewerRole;
+  teacherName?: string;
+  currency?: CurrencyCode;
+}
+
 function buildCalendarLesson(
   series: LessonSeries,
   student: Pick<Student, "id" | "name" | "color" | "balanceCents">,
   originalDate: string,
   originalStartAt: number,
   override: LessonOccurrenceOverride | undefined,
+  ctx: LessonContext = {},
 ): CalendarLesson {
   const startAt = override?.overrideStartAt ?? originalStartAt;
   const durationMin = override?.overrideDurationMin ?? series.durationMin;
@@ -276,6 +286,10 @@ function buildCalendarLesson(
     endAt,
     durationMin,
     priceCents,
+    currency: ctx.currency ?? DEFAULT_CURRENCY,
+    viewerRole: ctx.viewerRole ?? "teacher",
+    teacherId: series.teacherId,
+    teacherName: ctx.teacherName ?? "",
     studentId: student.id,
     studentName: student.name,
     studentColor: student.color,
@@ -305,6 +319,7 @@ export function expandSeriesOccurrences(
   overrides: readonly LessonOccurrenceOverride[],
   rangeStartMs: number,
   rangeEndMs: number,
+  ctx: LessonContext = {},
 ): CalendarLesson[] {
   const overrideMap = new Map<string, LessonOccurrenceOverride>();
   for (const ov of overrides) {
@@ -322,7 +337,7 @@ export function expandSeriesOccurrences(
   for (const slot of nominalSlots) {
     seenDates.add(slot.originalDate);
     const ov = overrideMap.get(slot.originalDate);
-    const lesson = buildCalendarLesson(series, student, slot.originalDate, slot.originalStartAt, ov);
+    const lesson = buildCalendarLesson(series, student, slot.originalDate, slot.originalStartAt, ov, ctx);
     if (lesson.endAt > rangeStartMs && lesson.startAt < rangeEndMs) {
       lessons.push(lesson);
     }
@@ -350,7 +365,7 @@ export function expandSeriesOccurrences(
           series.timezone,
         )
       : ov.overrideStartAt;
-    lessons.push(buildCalendarLesson(series, student, ov.originalDate, originalStartAt, ov));
+    lessons.push(buildCalendarLesson(series, student, ov.originalDate, originalStartAt, ov, ctx));
   }
 
   lessons.sort((a, b) => a.startAt - b.startAt);

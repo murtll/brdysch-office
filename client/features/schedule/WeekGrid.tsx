@@ -3,7 +3,7 @@ import { formatMoney } from "@shared/money";
 import { formatDateKey, zonedDateTimeToUtc, zonedParts } from "@shared/schedule";
 import type { CalendarLesson, CurrencyCode } from "@shared/types";
 import { clsx } from "clsx";
-import { Check, Repeat } from "lucide-react";
+import { Check, GraduationCap, Repeat } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatTimeShort } from "@/lib/format";
 import {
@@ -281,6 +281,7 @@ export function WeekGrid({
                     const widthPct = 100 / item.totalCols;
                     const leftPct = item.col * widthPct;
                     const cancelled = lesson.status === "cancelled";
+                    const editable = lesson.viewerRole === "teacher";
 
                     return (
                       <div
@@ -288,6 +289,11 @@ export function WeekGrid({
                         onClick={(e) => e.stopPropagation()}
                         onPointerDown={(e) => {
                           if (disabled || e.button !== 0) return;
+                          if (!editable) {
+                            e.stopPropagation();
+                            onSelectLessonRef.current(lesson);
+                            return;
+                          }
                           e.stopPropagation();
                           setDrag({
                             lesson,
@@ -326,9 +332,10 @@ export function WeekGrid({
                               cancelled && "line-through",
                             )}
                           >
-                            {lesson.title || lesson.studentName}
+                            {lesson.title || (lesson.viewerRole === "student" ? lesson.teacherName : lesson.studentName)}
                           </span>
                           <span className="flex shrink-0 items-center gap-0.5 text-ink-muted">
+                            {lesson.viewerRole === "student" ? <GraduationCap size={11} /> : null}
                             {lesson.isRecurring ? <Repeat size={11} /> : null}
                             {lesson.status === "completed" ? (
                               <Check size={12} className="text-success" />
@@ -339,17 +346,18 @@ export function WeekGrid({
                           <div className="mt-0.5 flex items-center justify-between gap-1 text-[11px] leading-tight text-ink-soft">
                             <span className="truncate tabular-nums">
                               {formatTimeShort(lesson.startAt, timeZone)}
-                              {lesson.title && lesson.title !== lesson.studentName
-                                ? ` · ${lesson.studentName}`
-                                : ""}
+                              {lesson.viewerRole === "student"
+                                ? (lesson.teacherName ? ` · ${lesson.teacherName}` : "")
+                                : (lesson.title && lesson.title !== lesson.studentName ? ` · ${lesson.studentName}` : "")}
                             </span>
                             <span className="shrink-0 font-medium tabular-nums">
-                              {formatMoney(lesson.priceCents, currency)}
+                              {formatMoney(lesson.priceCents, lesson.currency || currency)}
                             </span>
                           </div>
                         ) : null}
 
                         {/* Resize handle */}
+                        {editable ? (
                         <div
                           onPointerDown={(e) => {
                             if (disabled || e.button !== 0) return;
@@ -370,6 +378,7 @@ export function WeekGrid({
                           }}
                           className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize opacity-0 group-hover:opacity-100"
                         />
+                        ) : null}
                       </div>
                     );
                   })}

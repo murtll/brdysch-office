@@ -12,7 +12,9 @@ import { ApiError } from "./lib/errors";
 import { accountRoutes, internalRoutes } from "./routes/account";
 import { authRoutes } from "./routes/auth";
 import { scheduleRoutes } from "./routes/schedule";
+import { inviteRoutes } from "./routes/invites";
 import { studentRoutes } from "./routes/students";
+import { teacherRoutes } from "./routes/teachers";
 
 const JSON_BODY_LIMIT = 4 * 1024 * 1024;
 
@@ -88,6 +90,8 @@ export async function buildApp(): Promise<FastifyInstance> {
       await api.register(authRoutes);
       await api.register(accountRoutes);
       await api.register(studentRoutes);
+      await api.register(teacherRoutes);
+      await api.register(inviteRoutes);
       await api.register(scheduleRoutes);
     },
     { prefix: "/api" },

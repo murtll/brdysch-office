@@ -4,6 +4,7 @@ import { db, type Db } from "./index";
 export interface StudentRow {
   id: string;
   teacher_id: string;
+  student_user_id: string | null;
   name: string;
   contact: string;
   notes: string;
@@ -19,6 +20,7 @@ export function rowToStudent(row: StudentRow): Student {
   return {
     id: row.id,
     teacherId: row.teacher_id,
+    studentUserId: row.student_user_id,
     name: row.name,
     contact: row.contact,
     notes: row.notes,
@@ -62,6 +64,7 @@ export async function insertStudent(
   input: {
     id: string;
     teacherId: string;
+    studentUserId?: string | null;
     name: string;
     contact: string;
     notes: string;
@@ -77,6 +80,7 @@ export async function insertStudent(
     .values({
       id: input.id,
       teacher_id: input.teacherId,
+      student_user_id: input.studentUserId ?? null,
       name: input.name,
       contact: input.contact,
       notes: input.notes,
@@ -91,6 +95,7 @@ export async function insertStudent(
   return {
     id: input.id,
     teacherId: input.teacherId,
+    studentUserId: input.studentUserId ?? null,
     name: input.name,
     contact: input.contact,
     notes: input.notes,
@@ -163,4 +168,60 @@ export async function deleteStudent(studentId: string, teacherId: string, conn: 
     .where("teacher_id", "=", teacherId)
     .executeTakeFirst();
   return Number(res.numDeletedRows ?? 0) > 0;
+}
+
+export async function listStudentLinksByUser(studentUserId: string, conn: Db = db): Promise<Student[]> {
+  const rows = await conn
+    .selectFrom("students")
+    .selectAll()
+    .where("student_user_id", "=", studentUserId)
+    .orderBy("archived_at", "asc")
+    .orderBy("created_at", "desc")
+    .execute();
+  return rows.map((r) => rowToStudent(r as StudentRow));
+}
+
+export async function findStudentLinkForUser(
+  studentRecordId: string,
+  studentUserId: string,
+  conn: Db = db,
+): Promise<Student | null> {
+  const row = await conn
+    .selectFrom("students")
+    .selectAll()
+    .where("id", "=", studentRecordId)
+    .where("student_user_id", "=", studentUserId)
+    .executeTakeFirst();
+  return row ? rowToStudent(row as StudentRow) : null;
+}
+
+export async function findStudentByTeacherAndUser(
+  teacherId: string,
+  studentUserId: string,
+  conn: Db = db,
+): Promise<Student | null> {
+  const row = await conn
+    .selectFrom("students")
+    .selectAll()
+    .where("teacher_id", "=", teacherId)
+    .where("student_user_id", "=", studentUserId)
+    .executeTakeFirst();
+  return row ? rowToStudent(row as StudentRow) : null;
+}
+
+export async function linkStudentUser(
+  studentId: string,
+  teacherId: string,
+  studentUserId: string,
+  now: number,
+  conn: Db = db,
+): Promise<Student | null> {
+  const row = await conn
+    .updateTable("students")
+    .set({ student_user_id: studentUserId, updated_at: now })
+    .where("id", "=", studentId)
+    .where("teacher_id", "=", teacherId)
+    .returningAll()
+    .executeTakeFirst();
+  return row ? rowToStudent(row as StudentRow) : null;
 }

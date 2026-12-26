@@ -35,7 +35,9 @@ import {
   updateSeries,
   upsertOccurrence,
 } from "../db/schedule";
-import { adjustStudentBalanceRaw, findStudentById, listStudentsByTeacher } from "../db/students";
+import { adjustStudentBalanceRaw, findStudentById, listStudentLinksByUser, listStudentsByTeacher } from "../db/students";
+import { getOrCreateTeacherSettings } from "../db/teacherSettings";
+import { fetchIdUsersBatch } from "../auth/idClient";
 import { insertTransaction } from "../db/transactions";
 import { ApiError } from "../lib/errors";
 import { newId } from "../lib/ids";
@@ -140,10 +142,10 @@ function computeSummary(lessons: readonly CalendarLesson[]): ScheduleSummary {
   for (const lesson of lessons) {
     if (lesson.status === "completed") {
       completedLessons++;
-      earnedCents += lesson.priceCents;
+      if (lesson.viewerRole === "teacher") earnedCents += lesson.priceCents;
     } else if (lesson.status === "scheduled") {
       scheduledLessons++;
-      expectedCents += lesson.priceCents;
+      if (lesson.viewerRole === "teacher") expectedCents += lesson.priceCents;
     } else {
       cancelledLessons++;
     }
@@ -159,10 +161,10 @@ function computeSummary(lessons: readonly CalendarLesson[]): ScheduleSummary {
 }
 
 export async function getSchedule(
-  teacherId: string,
+  userId: string,
   rangeStartMs: number,
   rangeEndMs: number,
-  studentId?: string,
+  filter?: string | { studentId?: string; teacherId?: string; viewerName?: string },
 ): Promise<{ lessons: CalendarLesson[]; summary: ScheduleSummary }> {
   if (!Number.isFinite(rangeStartMs) || !Number.isFinite(rangeEndMs) || rangeEndMs <= rangeStartMs) {
     throw new ApiError("validation_error", "Invalid date range");
@@ -171,32 +173,91 @@ export async function getSchedule(
     throw new ApiError("validation_error", "Date range is too large");
   }
 
-  await settlePastLessonsForTeacher(teacherId);
-
-  const [seriesList, occurrences, students] = await Promise.all([
-    listSeriesByTeacher(teacherId, studentId),
-    listOccurrencesByTeacher(teacherId),
-    listStudentsByTeacher(teacherId, { includeArchived: true }),
-  ]);
-
-  const studentMap = new Map(students.map((s) => [s.id, s]));
-  const occBySeries = new Map<string, typeof occurrences>();
-  for (const occ of occurrences) {
-    const arr = occBySeries.get(occ.seriesId);
-    if (arr) arr.push(occ);
-    else occBySeries.set(occ.seriesId, [occ]);
-  }
-
+  const opts = typeof filter === "string" ? { studentId: filter } : (filter ?? {});
   const lessons: CalendarLesson[] = [];
-  for (const series of seriesList) {
-    const student = studentMap.get(series.studentId);
-    if (!student) continue;
-    lessons.push(
-      ...expandSeriesOccurrences(series, student, occBySeries.get(series.id) ?? [], rangeStartMs, rangeEndMs),
-    );
-  }
-  lessons.sort((a, b) => a.startAt - b.startAt);
 
+  // 1. Lessons where caller is the teacher (skipped if filtering specifically by another teacher)
+  if (!opts.teacherId) {
+    await settlePastLessonsForTeacher(userId);
+    const [mySettings, seriesList, occurrences, students] = await Promise.all([
+      getOrCreateTeacherSettings(userId),
+      listSeriesByTeacher(userId, opts.studentId),
+      listOccurrencesByTeacher(userId),
+      listStudentsByTeacher(userId, { includeArchived: true }),
+    ]);
+
+    const studentMap = new Map(students.map((s) => [s.id, s]));
+    const occBySeries = new Map<string, typeof occurrences>();
+    for (const occ of occurrences) {
+      const arr = occBySeries.get(occ.seriesId);
+      if (arr) arr.push(occ);
+      else occBySeries.set(occ.seriesId, [occ]);
+    }
+
+    for (const series of seriesList) {
+      const student = studentMap.get(series.studentId);
+      if (!student) continue;
+      lessons.push(
+        ...expandSeriesOccurrences(
+          series,
+          student,
+          occBySeries.get(series.id) ?? [],
+          rangeStartMs,
+          rangeEndMs,
+          { viewerRole: "teacher", teacherName: opts.viewerName ?? "", currency: mySettings.currency },
+        ),
+      );
+    }
+  }
+
+  // 2. Lessons where caller is a linked student (skipped if filtering specifically by one of caller own students)
+  if (!opts.studentId) {
+    const links = (await listStudentLinksByUser(userId)).filter(
+      (l) => l.archivedAt === null && (!opts.teacherId || l.teacherId === opts.teacherId),
+    );
+    if (links.length > 0) {
+      const teacherIds = Array.from(new Set(links.map((l) => l.teacherId)));
+      await Promise.all(teacherIds.map((tid) => settlePastLessonsForTeacher(tid)));
+      const [freshLinks, teacherUsers, settingsList] = await Promise.all([
+        listStudentLinksByUser(userId),
+        fetchIdUsersBatch(teacherIds).catch(() => new Map()),
+        Promise.all(teacherIds.map((tid) => getOrCreateTeacherSettings(tid))),
+      ]);
+      const settingsMap = new Map(settingsList.map((st) => [st.userId, st]));
+      const activeLinks = freshLinks.filter(
+        (l) => l.archivedAt === null && (!opts.teacherId || l.teacherId === opts.teacherId),
+      );
+
+      for (const link of activeLinks) {
+        const [seriesList, occurrences] = await Promise.all([
+          listSeriesByTeacher(link.teacherId, link.id),
+          listOccurrencesByTeacher(link.teacherId),
+        ]);
+        const occBySeries = new Map<string, typeof occurrences>();
+        for (const occ of occurrences) {
+          const arr = occBySeries.get(occ.seriesId);
+          if (arr) arr.push(occ);
+          else occBySeries.set(occ.seriesId, [occ]);
+        }
+        const teacherName = teacherUsers.get(link.teacherId)?.name ?? "Teacher";
+        const currency = settingsMap.get(link.teacherId)?.currency ?? "RUB";
+        for (const series of seriesList) {
+          lessons.push(
+            ...expandSeriesOccurrences(
+              series,
+              link,
+              occBySeries.get(series.id) ?? [],
+              rangeStartMs,
+              rangeEndMs,
+              { viewerRole: "student", teacherName, currency },
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  lessons.sort((a, b) => a.startAt - b.startAt);
   return { lessons, summary: computeSummary(lessons) };
 }
 

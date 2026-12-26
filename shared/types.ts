@@ -10,6 +10,7 @@ export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 export type LessonStatus = "scheduled" | "completed" | "cancelled";
 export type EditScope = "single" | "following" | "all";
 export type CalendarViewMode = "day" | "week" | "month";
+export type LessonViewerRole = "teacher" | "student";
 
 export interface UserPublic {
   id: Id;
@@ -25,6 +26,7 @@ export interface UserPublic {
 export interface Student {
   id: Id;
   teacherId: Id;
+  studentUserId: Id | null;
   name: string;
   contact: string;
   notes: string;
@@ -34,6 +36,35 @@ export interface Student {
   archivedAt: number | null;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface TeacherRelation {
+  studentRecordId: Id;
+  teacherId: Id;
+  teacherName: string;
+  teacherEmail: string;
+  teacherAvatarUrl: string | null;
+  currency: CurrencyCode;
+  color: StudentColor;
+  defaultRateCents: number;
+  balanceCents: number;
+  archivedAt: number | null;
+  createdAt: number;
+}
+
+export interface InvitePreview {
+  teacherId: Id;
+  teacherName: string;
+  teacherAvatarUrl: string | null;
+  studentName: string | null;
+  expiresAt: number | null;
+}
+
+export interface ReferralInvite {
+  id: Id;
+  url: string;
+  uses: number;
+  createdAt: number;
 }
 
 export interface BalanceTransaction {
@@ -91,6 +122,10 @@ export interface CalendarLesson {
   endAt: number;
   durationMin: number;
   priceCents: number;
+  currency: CurrencyCode;
+  viewerRole: LessonViewerRole;
+  teacherId: Id;
+  teacherName: string;
   studentId: Id;
   studentName: string;
   studentColor: StudentColor;
@@ -124,6 +159,11 @@ export type ApiErrorCode =
   | "not_found"
   | "validation_error"
   | "conflict"
+  | "invite_invalid"
+  | "invite_expired"
+  | "invite_revoked"
+  | "invite_exhausted"
+  | "already_member"
   | "unsupported_media_type"
   | "internal_error";
 
