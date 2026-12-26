@@ -32,6 +32,7 @@ import { StudentFormModal } from "@/features/students/StudentFormModal";
 import { TopUpModal } from "@/features/students/TopUpModal";
 import { useAuthStore } from "@/store/authStore";
 import { useUiStore } from "@/store/uiStore";
+import { useViewModeStore } from "@/store/viewModeStore";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -70,9 +71,13 @@ function formatPeriodTitle(anchorMs: number, mode: CalendarViewMode, timeZone: s
 
 export function SchedulePage() {
   const user = useAuthStore((s) => s.user);
+  const mode = useViewModeStore((s) => s.mode);
+  const toggleMode = useViewModeStore((s) => s.toggleMode);
   const pushToast = useUiStore((s) => s.pushToast);
   const currency = user?.currency ?? "RUB";
   const timeZone = user?.timezone ?? "UTC";
+
+  const isTeacherMode = mode === "teacher";
 
   const [viewMode, setViewMode] = useState<CalendarViewMode>("week");
   const [anchorMs, setAnchorMs] = useState(() => Date.now());
@@ -124,24 +129,29 @@ export function SchedulePage() {
   const refresh = useCallback(async () => {
     setError(null);
     try {
-      const [sched, stuList, teacherList] = await Promise.all([
-        fetchSchedule(range.from, range.to, {
-          studentId: selectedStudentId || undefined,
-          teacherId: selectedTeacherId || undefined,
-        }),
-        listStudents(false),
-        listTeachers(),
-      ]);
-      setLessons(sched.lessons);
-      setSummary(sched.summary);
-      setStudents(stuList);
-      setTeachers(teacherList);
+      if (isTeacherMode) {
+        const [sched, stuList] = await Promise.all([
+          fetchSchedule(range.from, range.to, { studentId: selectedStudentId || undefined }),
+          listStudents(false),
+        ]);
+        setLessons(sched.lessons.filter((l) => l.viewerRole === "teacher"));
+        setSummary(sched.summary);
+        setStudents(stuList);
+      } else {
+        const [sched, teacherList] = await Promise.all([
+          fetchSchedule(range.from, range.to, { teacherId: selectedTeacherId || undefined }),
+          listTeachers(),
+        ]);
+        setLessons(sched.lessons.filter((l) => l.viewerRole === "student"));
+        setSummary(null);
+        setTeachers(teacherList);
+      }
     } catch (err) {
       setError(describeApiError(err));
     } finally {
       setLoading(false);
     }
-  }, [range.from, range.to, selectedStudentId, selectedTeacherId]);
+  }, [range.from, range.to, isTeacherMode, selectedStudentId, selectedTeacherId]);
 
   useEffect(() => {
     void refresh();
@@ -164,6 +174,7 @@ export function SchedulePage() {
   };
 
   const openCreateAt = (startAtMs: number) => {
+    if (!isTeacherMode) return;
     if (students.length === 0) {
       setStudentModalOpen(true);
       pushToast({ message: "Add a student first to schedule a lesson.", tone: "info" });
@@ -206,7 +217,7 @@ export function SchedulePage() {
   };
 
   const handleQuickReschedule = (lesson: CalendarLesson, nextStartAt: number, nextDurationMin: number) => {
-    if (lesson.viewerRole !== "teacher") return;
+    if (!isTeacherMode || lesson.viewerRole !== "teacher") return;
     if (!lesson.isRecurring) {
       void commitMove(lesson, nextStartAt, nextDurationMin, "single");
       return;
@@ -215,7 +226,7 @@ export function SchedulePage() {
   };
 
   const handleDeleteRequest = (lesson: CalendarLesson) => {
-    if (lesson.viewerRole !== "teacher") return;
+    if (!isTeacherMode || lesson.viewerRole !== "teacher") return;
     setPendingDelete(lesson);
   };
 
@@ -232,163 +243,185 @@ export function SchedulePage() {
     }
   };
 
+  const handleSwitchMode = () => {
+    setSelectedStudentId("");
+    setSelectedTeacherId("");
+    setDetailLesson(null);
+    setLessonModalOpen(false);
+    toggleMode();
+  };
+
   const studentById = useMemo(() => new Map(students.map((s) => [s.id, s])), [students]);
   const teacherById = useMemo(() => new Map(teachers.map((t) => [t.teacherId, t])), [teachers]);
 
   return (
     <AppShell
       primaryAction={
-        <Button
-          variant="primary"
-          size="sm"
-          icon={<Plus size={15} />}
-          onClick={() => openCreateAt(Date.now())}
-        >
-          New lesson
-        </Button>
+        isTeacherMode ? (
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<Plus size={15} />}
+            onClick={() => openCreateAt(Date.now())}
+          >
+            New lesson
+          </Button>
+        ) : undefined
       }
     >
       <div className="mx-auto flex h-[calc(100vh-3.5rem)] w-full max-w-7xl flex-col gap-4 px-4 py-4 sm:px-5 lg:flex-row">
         {/* Left sidebar */}
-        <aside className="flex w-full shrink-0 flex-col gap-4 overflow-y-auto lg:w-64">
-          {summary ? (
+        <aside className="flex w-full shrink-0 flex-col gap-3 lg:w-64">
+          {isTeacherMode && summary ? (
             <div className="rounded-md border border-line bg-surface p-3.5 shadow-xs">
               <div className="text-[11px] font-medium uppercase tracking-wide text-ink-muted">
                 This {viewMode}
               </div>
-              {students.length > 0 ? (
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <div>
-                    <div className="text-[11px] text-ink-muted">Completed</div>
-                    <div className="text-sm font-semibold tabular-nums text-success">
-                      {formatMoney(summary.earnedCents, currency)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[11px] text-ink-muted">Scheduled</div>
-                    <div className="text-sm font-semibold tabular-nums text-ink">
-                      {formatMoney(summary.expectedCents, currency)}
-                    </div>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <div>
+                  <div className="text-[11px] text-ink-muted">Completed</div>
+                  <div className="text-sm font-semibold tabular-nums text-success">
+                    {formatMoney(summary.earnedCents, currency)}
                   </div>
                 </div>
-              ) : null}
-              <div className={clsx("text-[12px] text-ink-muted", students.length > 0 ? "mt-2 border-t border-line pt-2" : "mt-1.5")}>
+                <div>
+                  <div className="text-[11px] text-ink-muted">Scheduled</div>
+                  <div className="text-sm font-semibold tabular-nums text-ink">
+                    {formatMoney(summary.expectedCents, currency)}
+                  </div>
+                </div>
+              </div>
+              <div className="mt-2 border-t border-line pt-2 text-[12px] text-ink-muted">
                 {summary.totalLessons} {summary.totalLessons === 1 ? "lesson" : "lessons"}
                 {summary.cancelledLessons > 0 ? ` · ${summary.cancelledLessons} cancelled` : ""}
               </div>
             </div>
           ) : null}
 
-          <div className="flex flex-col rounded-md border border-line bg-surface shadow-xs">
-            <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5">
-              <span className="text-[13px] font-semibold text-ink">My students</span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => void copyReferral()}
-                  title="Copy referral invite link"
-                  aria-label="Copy referral invite link"
-                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-sm text-ink-muted hover:bg-surface-muted hover:text-ink"
-                >
-                  <Copy size={13} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStudentModalOpen(true)}
-                  title="Add student"
-                  aria-label="Add student"
-                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-sm text-ink-muted hover:bg-surface-muted hover:text-ink"
-                >
-                  <UserPlus size={14} />
-                </button>
-              </div>
-            </div>
-
-            <div className="max-h-60 overflow-y-auto p-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedStudentId("");
-                  setSelectedTeacherId("");
-                }}
-                className={clsx(
-                  "flex w-full cursor-pointer items-center justify-between rounded-sm px-2.5 py-1.5 text-left text-[13px]",
-                  selectedStudentId === "" && selectedTeacherId === ""
-                    ? "bg-accent-soft font-medium text-accent-ink"
-                    : "text-ink-soft hover:bg-surface-muted",
-                )}
-              >
-                <span>All lessons</span>
-                <span className="text-[11px] tabular-nums opacity-75">{students.length + teachers.length}</span>
-              </button>
-
-              {students.length === 0 && !loading ? (
-                <div className="px-2.5 py-3 text-center text-[12px] text-ink-muted">
-                  No students yet.{" "}
+          {isTeacherMode ? (
+            <div className="flex min-h-0 flex-1 flex-col rounded-md border border-line bg-surface shadow-xs">
+              <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5">
+                <span className="text-[13px] font-semibold text-ink">Students</span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void copyReferral()}
+                    title="Copy referral invite link"
+                    aria-label="Copy referral invite link"
+                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-sm text-ink-muted hover:bg-surface-muted hover:text-ink"
+                  >
+                    <Copy size={13} />
+                  </button>
                   <button
                     type="button"
                     onClick={() => setStudentModalOpen(true)}
-                    className="cursor-pointer font-medium text-accent hover:underline"
+                    title="Add student"
+                    aria-label="Add student"
+                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-sm text-ink-muted hover:bg-surface-muted hover:text-ink"
                   >
-                    Add student
+                    <UserPlus size={14} />
                   </button>
                 </div>
-              ) : null}
+              </div>
 
-              {students.map((stu) => {
-                const active = selectedStudentId === stu.id;
-                const meta = STUDENT_COLOR_META[stu.color];
-                return (
-                  <div
-                    key={stu.id}
-                    className={clsx(
-                      "group mt-0.5 flex items-center justify-between gap-1 rounded-sm px-2 py-1.5 text-[13px]",
-                      active ? "bg-accent-soft text-accent-ink" : "text-ink-soft hover:bg-surface-muted",
-                    )}
-                  >
+              <div className="flex-1 overflow-y-auto p-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedStudentId("")}
+                  className={clsx(
+                    "flex w-full cursor-pointer items-center justify-between rounded-sm px-2.5 py-1.5 text-left text-[13px]",
+                    selectedStudentId === ""
+                      ? "bg-accent-soft font-medium text-accent-ink"
+                      : "text-ink-soft hover:bg-surface-muted",
+                  )}
+                >
+                  <span>All students</span>
+                  <span className="text-[11px] tabular-nums opacity-75">{students.length}</span>
+                </button>
+
+                {students.length === 0 && !loading ? (
+                  <div className="px-2.5 py-4 text-center text-[12px] text-ink-muted">
+                    No students yet.{" "}
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelectedTeacherId("");
-                        setSelectedStudentId(active ? "" : stu.id);
-                      }}
-                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+                      onClick={() => setStudentModalOpen(true)}
+                      className="cursor-pointer font-medium text-accent hover:underline"
                     >
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-pill" style={{ backgroundColor: meta.dot }} />
-                      <span className="truncate font-medium">{stu.name}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTopUpTarget(stu)}
-                      title="Top up balance"
-                      className={clsx(
-                        "shrink-0 cursor-pointer rounded-xs px-1.5 py-0.5 text-[11px] font-medium tabular-nums hover:bg-surface",
-                        stu.balanceCents < 0 ? "text-danger" : "text-ink-muted",
-                      )}
-                    >
-                      {formatMoney(stu.balanceCents, currency)}
+                      Add student
                     </button>
                   </div>
-                );
-              })}
-            </div>
+                ) : null}
 
-            <div className="border-t border-line px-3 py-2 text-[12px]">
-              <Link to="/students" className="font-medium text-accent hover:underline">
-                Manage students & invites
-              </Link>
-            </div>
-          </div>
+                {students.map((stu) => {
+                  const active = selectedStudentId === stu.id;
+                  const meta = STUDENT_COLOR_META[stu.color];
+                  return (
+                    <div
+                      key={stu.id}
+                      className={clsx(
+                        "group mt-0.5 flex items-center justify-between gap-1 rounded-sm px-2 py-1.5 text-[13px]",
+                        active ? "bg-accent-soft text-accent-ink" : "text-ink-soft hover:bg-surface-muted",
+                      )}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStudentId(active ? "" : stu.id)}
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+                      >
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-pill" style={{ backgroundColor: meta.dot }} />
+                        <span className="truncate font-medium">{stu.name}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTopUpTarget(stu)}
+                        title="Top up balance"
+                        className={clsx(
+                          "shrink-0 cursor-pointer rounded-xs px-1.5 py-0.5 text-[11px] font-medium tabular-nums hover:bg-surface",
+                          stu.balanceCents < 0 ? "text-danger" : "text-ink-muted",
+                        )}
+                      >
+                        {formatMoney(stu.balanceCents, currency)}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
 
-          {teachers.length > 0 ? (
-            <div className="flex flex-col rounded-md border border-line bg-surface shadow-xs">
+              <div className="border-t border-line px-3 py-2 text-[12px]">
+                <Link to="/students" className="font-medium text-accent hover:underline">
+                  Manage students & invites
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col rounded-md border border-line bg-surface shadow-xs">
               <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5">
-                <span className="text-[13px] font-semibold text-ink">My teachers</span>
-                <Link to="/teachers" className="text-[11px] font-medium text-accent hover:underline">
+                <span className="text-[13px] font-semibold text-ink">Teachers</span>
+                <Link to="/teachers" className="text-[12px] font-medium text-accent hover:underline">
                   All
                 </Link>
               </div>
-              <div className="max-h-52 overflow-y-auto p-1.5">
+              <div className="flex-1 overflow-y-auto p-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedTeacherId("")}
+                  className={clsx(
+                    "flex w-full cursor-pointer items-center justify-between rounded-sm px-2.5 py-1.5 text-left text-[13px]",
+                    selectedTeacherId === ""
+                      ? "bg-accent-soft font-medium text-accent-ink"
+                      : "text-ink-soft hover:bg-surface-muted",
+                  )}
+                >
+                  <span>All teachers</span>
+                  <span className="text-[11px] tabular-nums opacity-75">{teachers.length}</span>
+                </button>
+
+                {teachers.length === 0 && !loading ? (
+                  <div className="px-2.5 py-4 text-center text-[12px] text-ink-muted">
+                    No teachers yet. Ask your teacher for an invite link.
+                  </div>
+                ) : null}
+
                 {teachers.map((t) => {
                   const active = selectedTeacherId === t.teacherId;
                   const meta = STUDENT_COLOR_META[t.color];
@@ -402,10 +435,7 @@ export function SchedulePage() {
                     >
                       <button
                         type="button"
-                        onClick={() => {
-                          setSelectedStudentId("");
-                          setSelectedTeacherId(active ? "" : t.teacherId);
-                        }}
+                        onClick={() => setSelectedTeacherId(active ? "" : t.teacherId)}
                         className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
                       >
                         <span className="h-2.5 w-2.5 shrink-0 rounded-pill" style={{ backgroundColor: meta.dot }} />
@@ -413,7 +443,7 @@ export function SchedulePage() {
                       </button>
                       <Link
                         to={`/teachers/${t.studentRecordId}`}
-                        title="View balance & history"
+                        title="Open teacher profile & balance history"
                         className={clsx(
                           "shrink-0 rounded-xs px-1.5 py-0.5 text-[11px] font-medium tabular-nums hover:bg-surface",
                           t.balanceCents < 0 ? "text-danger" : "text-ink-muted",
@@ -426,7 +456,18 @@ export function SchedulePage() {
                 })}
               </div>
             </div>
-          ) : null}
+          )}
+
+          {/* Subtle role switcher at bottom-left */}
+          <div className="pt-0.5">
+            <button
+              type="button"
+              onClick={handleSwitchMode}
+              className="cursor-pointer px-1 py-0.5 text-left text-[12px] text-ink-faint transition-colors hover:text-ink-muted"
+            >
+              {isTeacherMode ? "Switch to Student view" : "Switch to Teacher view"}
+            </button>
+          </div>
         </aside>
 
         {/* Main calendar workspace */}
@@ -503,6 +544,7 @@ export function SchedulePage() {
                 anchorMs={anchorMs}
                 timeZone={timeZone}
                 lessons={lessons}
+                canCreate={isTeacherMode}
                 onCreateAt={openCreateAt}
                 onSelectLesson={setDetailLesson}
                 onOpenDay={(dayStartMs) => {
@@ -518,6 +560,7 @@ export function SchedulePage() {
                 currency={currency}
                 lessons={lessons}
                 disabled={actionBusy}
+                canCreate={isTeacherMode}
                 onCreateAt={openCreateAt}
                 onSelectLesson={setDetailLesson}
                 onQuickReschedule={handleQuickReschedule}
@@ -527,17 +570,19 @@ export function SchedulePage() {
         </section>
       </div>
 
-      <LessonModal
-        open={lessonModalOpen}
-        lesson={editingLesson}
-        initialStartAt={createInitialStartAt}
-        initialStudentId={selectedStudentId || undefined}
-        students={students}
-        currency={currency}
-        timeZone={timeZone}
-        onClose={() => setLessonModalOpen(false)}
-        onSaved={() => void refresh()}
-      />
+      {isTeacherMode ? (
+        <LessonModal
+          open={lessonModalOpen}
+          lesson={editingLesson}
+          initialStartAt={createInitialStartAt}
+          initialStudentId={selectedStudentId || undefined}
+          students={students}
+          currency={currency}
+          timeZone={timeZone}
+          onClose={() => setLessonModalOpen(false)}
+          onSaved={() => void refresh()}
+        />
+      ) : null}
 
       <LessonDetailModal
         lesson={detailLesson}
@@ -555,64 +600,68 @@ export function SchedulePage() {
         onChanged={() => void refresh()}
       />
 
-      <RecurrenceScopeModal
-        open={pendingMove !== null}
-        mode="move"
-        busy={actionBusy}
-        onCancel={() => setPendingMove(null)}
-        onConfirm={(scope) => {
-          if (!pendingMove) return;
-          const target = pendingMove;
-          setPendingMove(null);
-          void commitMove(target.lesson, target.nextStartAt, target.nextDurationMin, scope);
-        }}
-      />
+      {isTeacherMode ? (
+        <>
+          <RecurrenceScopeModal
+            open={pendingMove !== null}
+            mode="move"
+            busy={actionBusy}
+            onCancel={() => setPendingMove(null)}
+            onConfirm={(scope) => {
+              if (!pendingMove) return;
+              const target = pendingMove;
+              setPendingMove(null);
+              void commitMove(target.lesson, target.nextStartAt, target.nextDurationMin, scope);
+            }}
+          />
 
-      {pendingDelete && pendingDelete.isRecurring ? (
-        <RecurrenceScopeModal
-          open={true}
-          mode="delete"
-          busy={actionBusy}
-          onCancel={() => setPendingDelete(null)}
-          onConfirm={(scope) => void commitDelete(pendingDelete, scope)}
-        />
-      ) : (
-        <ConfirmDialog
-          open={pendingDelete !== null}
-          title="Delete lesson?"
-          description={
-            pendingDelete
-              ? pendingDelete.chargedCents > 0
-                ? `This will remove "${pendingDelete.title || pendingDelete.studentName}" and refund ${formatMoney(
-                    pendingDelete.chargedCents,
-                    currency,
-                  )} to ${pendingDelete.studentName}.`
-                : `This will remove "${pendingDelete.title || pendingDelete.studentName}" from your schedule.`
-              : ""
-          }
-          confirmLabel="Delete lesson"
-          busy={actionBusy}
-          onCancel={() => setPendingDelete(null)}
-          onConfirm={() => {
-            if (pendingDelete) void commitDelete(pendingDelete, "all");
-          }}
-        />
-      )}
+          {pendingDelete && pendingDelete.isRecurring ? (
+            <RecurrenceScopeModal
+              open={true}
+              mode="delete"
+              busy={actionBusy}
+              onCancel={() => setPendingDelete(null)}
+              onConfirm={(scope) => void commitDelete(pendingDelete, scope)}
+            />
+          ) : (
+            <ConfirmDialog
+              open={pendingDelete !== null}
+              title="Delete lesson?"
+              description={
+                pendingDelete
+                  ? pendingDelete.chargedCents > 0
+                    ? `This will remove "${pendingDelete.title || pendingDelete.studentName}" and refund ${formatMoney(
+                        pendingDelete.chargedCents,
+                        currency,
+                      )} to ${pendingDelete.studentName}.`
+                    : `This will remove "${pendingDelete.title || pendingDelete.studentName}" from your schedule.`
+                  : ""
+              }
+              confirmLabel="Delete lesson"
+              busy={actionBusy}
+              onCancel={() => setPendingDelete(null)}
+              onConfirm={() => {
+                if (pendingDelete) void commitDelete(pendingDelete, "all");
+              }}
+            />
+          )}
 
-      <StudentFormModal
-        open={studentModalOpen}
-        student={null}
-        currency={currency}
-        onClose={() => setStudentModalOpen(false)}
-        onSaved={() => void refresh()}
-      />
+          <StudentFormModal
+            open={studentModalOpen}
+            student={null}
+            currency={currency}
+            onClose={() => setStudentModalOpen(false)}
+            onSaved={() => void refresh()}
+          />
 
-      <TopUpModal
-        student={topUpTarget}
-        currency={currency}
-        onClose={() => setTopUpTarget(null)}
-        onSuccess={() => void refresh()}
-      />
+          <TopUpModal
+            student={topUpTarget}
+            currency={currency}
+            onClose={() => setTopUpTarget(null)}
+            onSuccess={() => void refresh()}
+          />
+        </>
+      ) : null}
     </AppShell>
   );
 }

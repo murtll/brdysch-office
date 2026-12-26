@@ -10,6 +10,7 @@ import { FullPageSpinner, Spinner } from "@/components/Spinner";
 import { formatDateTime } from "@/lib/format";
 import { useAuthStore } from "@/store/authStore";
 import { useUiStore } from "@/store/uiStore";
+import { useViewModeStore } from "@/store/viewModeStore";
 
 export function InvitePage() {
   const { token = "" } = useParams<{ token: string }>();
@@ -73,6 +74,7 @@ export function InvitePage() {
     setError(null);
     try {
       const res = await acceptInvite(token);
+      useViewModeStore.getState().setMode("student");
       pushToast({
         message: res.alreadyLinked
           ? `You are already connected with ${preview.teacherName}.`

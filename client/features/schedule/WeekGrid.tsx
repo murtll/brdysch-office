@@ -24,6 +24,7 @@ export interface WeekGridProps {
   currency: CurrencyCode;
   lessons: CalendarLesson[];
   disabled?: boolean;
+  canCreate?: boolean;
   onCreateAt: (startAtMs: number) => void;
   onSelectLesson: (lesson: CalendarLesson) => void;
   onQuickReschedule: (lesson: CalendarLesson, nextStartAt: number, nextDurationMin: number) => void;
@@ -55,6 +56,7 @@ export function WeekGrid({
   currency,
   lessons,
   disabled = false,
+  canCreate = true,
   onCreateAt,
   onSelectLesson,
   onQuickReschedule,
@@ -233,7 +235,7 @@ export function WeekGrid({
                   key={day.dateKey}
                   className="relative border-r border-line last:border-r-0"
                   onClick={(e) => {
-                    if (disabled || dragRef.current || suppressClickRef.current) return;
+                    if (!canCreate || disabled || dragRef.current || suppressClickRef.current) return;
                     const rect = e.currentTarget.getBoundingClientRect();
                     const y = Math.max(0, e.clientY - rect.top);
                     const rawMin = Math.floor((y / HOUR_HEIGHT) * 60);
@@ -251,7 +253,7 @@ export function WeekGrid({
                   {HOURS.map((h) => (
                     <div
                       key={h}
-                      className="border-b border-line/60 hover:bg-surface-sunken/70"
+                      className={clsx("border-b border-line/60", canCreate && "hover:bg-surface-sunken/70")}
                       style={{ height: HOUR_HEIGHT }}
                     />
                   ))}

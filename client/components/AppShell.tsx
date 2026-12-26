@@ -10,6 +10,7 @@ import { Button } from "@/components/Button";
 import { useAuthStore } from "@/store/authStore";
 import { useThemeStore } from "@/store/themeStore";
 import { useUiStore } from "@/store/uiStore";
+import { useViewModeStore } from "@/store/viewModeStore";
 
 export interface AppShellProps {
   primaryAction?: ReactNode;
@@ -23,6 +24,7 @@ export function AppShell({ primaryAction, children }: AppShellProps) {
   const logout = useAuthStore((s) => s.logout);
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
+  const mode = useViewModeStore((s) => s.mode);
   const pushToast = useUiStore((s) => s.pushToast);
 
   const toggleTheme = async () => {
@@ -69,34 +71,37 @@ export function AppShell({ primaryAction, children }: AppShellProps) {
                 <Calendar size={14} />
                 Schedule
               </NavLink>
-              <NavLink
-                to="/students"
-                className={({ isActive }) =>
-                  clsx(
-                    "inline-flex h-8 items-center gap-1.5 rounded-sm px-2.5 text-[13px] font-medium transition-colors",
-                    isActive
-                      ? "bg-accent-soft text-accent-ink"
-                      : "text-ink-soft hover:bg-surface-muted hover:text-ink",
-                  )
-                }
-              >
-                <Users size={14} />
-                Students
-              </NavLink>
-              <NavLink
-                to="/teachers"
-                className={({ isActive }) =>
-                  clsx(
-                    "inline-flex h-8 items-center gap-1.5 rounded-sm px-2.5 text-[13px] font-medium transition-colors",
-                    isActive
-                      ? "bg-accent-soft text-accent-ink"
-                      : "text-ink-soft hover:bg-surface-muted hover:text-ink",
-                  )
-                }
-              >
-                <GraduationCap size={14} />
-                Teachers
-              </NavLink>
+              {mode === "teacher" ? (
+                <NavLink
+                  to="/students"
+                  className={({ isActive }) =>
+                    clsx(
+                      "inline-flex h-8 items-center gap-1.5 rounded-sm px-2.5 text-[13px] font-medium transition-colors",
+                      isActive
+                        ? "bg-accent-soft text-accent-ink"
+                        : "text-ink-soft hover:bg-surface-muted hover:text-ink",
+                    )
+                  }
+                >
+                  <Users size={14} />
+                  Students
+                </NavLink>
+              ) : (
+                <NavLink
+                  to="/teachers"
+                  className={({ isActive }) =>
+                    clsx(
+                      "inline-flex h-8 items-center gap-1.5 rounded-sm px-2.5 text-[13px] font-medium transition-colors",
+                      isActive
+                        ? "bg-accent-soft text-accent-ink"
+                        : "text-ink-soft hover:bg-surface-muted hover:text-ink",
+                    )
+                  }
+                >
+                  <GraduationCap size={14} />
+                  Teachers
+                </NavLink>
+              )}
             </nav>
           </div>
 

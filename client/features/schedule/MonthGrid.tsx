@@ -12,6 +12,7 @@ export interface MonthGridProps {
   anchorMs: number;
   timeZone: string;
   lessons: CalendarLesson[];
+  canCreate?: boolean;
   onCreateAt: (startAtMs: number) => void;
   onSelectLesson: (lesson: CalendarLesson) => void;
   onOpenDay: (dayStartMs: number) => void;
@@ -21,6 +22,7 @@ export function MonthGrid({
   anchorMs,
   timeZone,
   lessons,
+  canCreate = true,
   onCreateAt,
   onSelectLesson,
   onOpenDay,
@@ -71,6 +73,7 @@ export function MonthGrid({
                 >
                   {cell.day}
                 </button>
+                {canCreate ? (
                 <button
                   type="button"
                   aria-label={`Add lesson on ${cell.dateKey}`}
@@ -86,6 +89,7 @@ export function MonthGrid({
                 >
                   <Plus size={12} />
                 </button>
+                ) : null}
               </div>
 
               <div className="flex flex-col gap-0.5 overflow-hidden">
