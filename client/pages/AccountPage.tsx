@@ -205,36 +205,27 @@ export function AccountPage() {
                 id="account-currency"
                 value={currency}
                 disabled={prefsBusy}
-                onChange={(e) => {
-                  const val = e.target.value as CurrencyCode;
+                searchable={false}
+                options={CURRENCIES.map((c) => ({ value: c.code, label: c.label }))}
+                onChange={(val) => {
                   setCurrency(val);
                   void savePreferences(val, timezone);
                 }}
-              >
-                {CURRENCIES.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.label}
-                  </option>
-                ))}
-              </Select>
+              />
             </Field>
             <Field label="Timezone" htmlFor="account-timezone">
               <Select
                 id="account-timezone"
                 value={timezone}
                 disabled={prefsBusy}
-                onChange={(e) => {
-                  const val = e.target.value;
+                searchable
+                searchPlaceholder="Search timezone or UTC offset…"
+                options={timezoneOptions}
+                onChange={(val) => {
                   setTimezone(val);
                   void savePreferences(currency, val);
                 }}
-              >
-                {timezoneOptions.map((tz) => (
-                  <option key={tz.value} value={tz.value}>
-                    {tz.label}
-                  </option>
-                ))}
-              </Select>
+              />
               {timezone !== detectedTz ? (
                 <button
                   type="button"

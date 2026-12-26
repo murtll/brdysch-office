@@ -19,7 +19,7 @@ export function Brand() {
       className="inline-flex shrink-0 items-center gap-2 rounded-sm text-ink hover:opacity-80"
     >
       <span aria-hidden className="block h-[22px] w-[40px] bg-current" style={MARK_MASK} />
-      <span className="text-[15px] font-semibold tracking-tight">Brdysch Office</span>
+      <span className="font-brand text-[20px] font-light leading-none tracking-[0.04em]">Office</span>
     </Link>
   );
 }

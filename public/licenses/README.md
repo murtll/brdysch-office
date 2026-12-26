@@ -8,5 +8,6 @@ The fonts in `/fonts` are redistributed under the SIL Open Font License 1.1:
 - Oswald — `oswald-OFL.txt`
 - Caveat — `caveat-OFL.txt`
 - Dela Gothic One — `dela-gothic-one-OFL.txt`
+- Rajdhani — `rajdhani-OFL.txt`
 
 Source: @fontsource packages (latin + cyrillic subsets, weights 400/700 where available).

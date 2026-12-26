@@ -1,4 +1,5 @@
 import type { EditScope } from "@shared/types";
+import { clsx } from "clsx";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/Button";
 import { Modal } from "@/components/Modal";
@@ -88,22 +89,39 @@ export function RecurrenceScopeModal({
             ["following", copy.following],
             ["all", copy.all],
           ] as const
-        ).map(([value, label]) => (
-          <label
-            key={value}
-            className="flex cursor-pointer items-center gap-2.5 rounded-sm border border-line bg-surface px-3 py-2 text-[13px] text-ink hover:bg-surface-muted"
-          >
-            <input
-              type="radio"
-              name="recurrence-scope"
-              value={value}
-              checked={scope === value}
-              onChange={() => setScope(value)}
-              className="accent-accent"
-            />
-            <span>{label}</span>
-          </label>
-        ))}
+        ).map(([value, label]) => {
+          const checked = scope === value;
+          return (
+            <label
+              key={value}
+              className={clsx(
+                "flex cursor-pointer items-center gap-2.5 rounded-sm border px-3 py-2 text-[13px] transition-colors",
+                checked
+                  ? "border-accent bg-accent-soft/50 font-medium text-ink"
+                  : "border-line bg-surface text-ink-soft hover:bg-surface-muted hover:text-ink",
+              )}
+            >
+              <input
+                type="radio"
+                name="recurrence-scope"
+                value={value}
+                checked={checked}
+                onChange={() => setScope(value)}
+                className="sr-only"
+              />
+              <span
+                aria-hidden="true"
+                className={clsx(
+                  "flex h-4 w-4 shrink-0 items-center justify-center rounded-pill border transition-colors",
+                  checked ? "border-accent bg-accent" : "border-line-strong bg-surface",
+                )}
+              >
+                {checked ? <span className="h-1.5 w-1.5 rounded-pill bg-white" /> : null}
+              </span>
+              <span>{label}</span>
+            </label>
+          );
+        })}
       </div>
     </Modal>
   );
