@@ -20,6 +20,7 @@ export interface UserPublic {
   theme: Theme;
   currency: CurrencyCode;
   timezone: string;
+  defaultRateCents: number;
   createdAt: number;
 }
 

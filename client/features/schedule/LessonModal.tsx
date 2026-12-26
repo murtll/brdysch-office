@@ -1,5 +1,5 @@
 import { RECURRENCE_LABELS } from "@shared/constants";
-import { centsToInputValue, parseMoneyToCents } from "@shared/money";
+import { calcLessonPriceCents, centsToInputValue, formatMoney, parseMoneyToCents } from "@shared/money";
 import { formatDateKey, parseDateKey, zonedDateTimeToUtc, zonedParts } from "@shared/schedule";
 import type {
   CalendarLesson,
@@ -16,6 +16,7 @@ import { createLesson, updateLesson } from "@/api/schedule";
 import { Button } from "@/components/Button";
 import { Field, Input, Select, TextArea } from "@/components/Field";
 import { Modal } from "@/components/Modal";
+import { TimeWheelPicker } from "./TimeWheelPicker";
 
 const WEEKDAY_BUTTONS: { day: Weekday; label: string }[] = [
   { day: 1, label: "Mon" },
@@ -28,6 +29,11 @@ const WEEKDAY_BUTTONS: { day: Weekday; label: string }[] = [
 ];
 
 const DURATION_PRESETS = [30, 45, 60, 90, 120];
+
+function snapTimestampTo5Min(ms: number): number {
+  const step = 5 * 60_000;
+  return Math.round(ms / step) * step;
+}
 
 export interface LessonModalProps {
   open: boolean;
@@ -62,8 +68,9 @@ export function LessonModal({
   const [title, setTitle] = useState("");
   const [dateStr, setDateStr] = useState("");
   const [timeStr, setTimeStr] = useState("10:00");
-  const [durationMin, setDurationMin] = useState(60);
+  const [durationStr, setDurationStr] = useState("60");
   const [priceRaw, setPriceRaw] = useState("0");
+  const [priceEditedManually, setPriceEditedManually] = useState(false);
   const [recurrenceKind, setRecurrenceKind] = useState<RecurrenceKind>("none");
   const [weekdays, setWeekdays] = useState<Weekday[]>([]);
   const [untilDateStr, setUntilDateStr] = useState("");
@@ -72,17 +79,34 @@ export function LessonModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const selectedStudent = activeStudents.find((s) => s.id === studentId) ?? null;
+
+  const resolveHourlyRateCents = (stu: Student | null): number => {
+    if (!isEdit || !lesson) {
+      return stu?.defaultRateCents ?? 0;
+    }
+    if (stu && stu.defaultRateCents > 0 && lesson.priceCents === calcLessonPriceCents(stu.defaultRateCents, lesson.durationMin)) {
+      return stu.defaultRateCents;
+    }
+    if (lesson.durationMin > 0) {
+      return (lesson.priceCents * 60) / lesson.durationMin;
+    }
+    return stu?.defaultRateCents ?? 0;
+  };
+
   useEffect(() => {
     if (!open) return;
     setError(null);
+    setPriceEditedManually(false);
 
     if (lesson) {
-      const p = zonedParts(lesson.startAt, timeZone);
+      const snappedMs = snapTimestampTo5Min(lesson.startAt);
+      const p = zonedParts(snappedMs, timeZone);
       setStudentId(lesson.studentId);
       setTitle(lesson.title === lesson.studentName ? "" : lesson.title);
       setDateStr(formatDateKey(p));
       setTimeStr(`${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`);
-      setDurationMin(lesson.durationMin);
+      setDurationStr(String(lesson.durationMin));
       setPriceRaw(centsToInputValue(lesson.priceCents));
       setRecurrenceKind(lesson.recurrenceKind);
       setWeekdays(lesson.recurrenceWeekdays.length > 0 ? lesson.recurrenceWeekdays : [p.weekday]);
@@ -92,14 +116,16 @@ export function LessonModal({
     } else {
       const firstStudent =
         activeStudents.find((s) => s.id === initialStudentId) ?? activeStudents[0] ?? null;
-      const startMs = initialStartAt ?? Date.now();
+      const startMs = snapTimestampTo5Min(initialStartAt ?? Date.now());
       const p = zonedParts(startMs, timeZone);
+      const initialDuration = 60;
+      const rate = firstStudent?.defaultRateCents ?? 0;
       setStudentId(firstStudent?.id ?? "");
       setTitle("");
       setDateStr(formatDateKey(p));
       setTimeStr(`${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`);
-      setDurationMin(60);
-      setPriceRaw(firstStudent && firstStudent.defaultRateCents > 0 ? centsToInputValue(firstStudent.defaultRateCents) : "0");
+      setDurationStr(String(initialDuration));
+      setPriceRaw(rate > 0 ? centsToInputValue(calcLessonPriceCents(rate, initialDuration)) : "0");
       setRecurrenceKind("none");
       setWeekdays([p.weekday]);
       setUntilDateStr("");
@@ -108,13 +134,24 @@ export function LessonModal({
     }
   }, [open, lesson, initialStartAt, initialStudentId, timeZone]);
 
+  const parsedDuration = Number(durationStr);
+  const effectiveDurationMin = Number.isFinite(parsedDuration) && parsedDuration > 0 ? Math.round(parsedDuration) : 60;
+  const hourlyRateCents = resolveHourlyRateCents(selectedStudent);
+
   const handleStudentChange = (nextId: string) => {
     setStudentId(nextId);
     if (!isEdit) {
-      const s = activeStudents.find((item) => item.id === nextId);
-      if (s) {
-        setPriceRaw(s.defaultRateCents > 0 ? centsToInputValue(s.defaultRateCents) : "0");
-      }
+      const s = activeStudents.find((item) => item.id === nextId) ?? null;
+      const rate = s?.defaultRateCents ?? 0;
+      setPriceEditedManually(false);
+      setPriceRaw(rate > 0 ? centsToInputValue(calcLessonPriceCents(rate, effectiveDurationMin)) : "0");
+    }
+  };
+
+  const applyDuration = (nextDur: number, rawText?: string) => {
+    setDurationStr(rawText ?? String(nextDur));
+    if (!priceEditedManually && nextDur > 0) {
+      setPriceRaw(centsToInputValue(calcLessonPriceCents(hourlyRateCents, nextDur)));
     }
   };
 
@@ -142,7 +179,7 @@ export function LessonModal({
     }
     const hour = Number(timeMatch[1]);
     const minute = Number(timeMatch[2]);
-    if (hour > 23 || minute > 59) {
+    if (hour > 23 || minute > 59 || minute % 5 !== 0) {
       setError("Pick a valid start time.");
       return;
     }
@@ -151,6 +188,7 @@ export function LessonModal({
       setError("Enter a valid lesson price.");
       return;
     }
+    const durationMin = Number(durationStr);
     if (!Number.isInteger(durationMin) || durationMin < 15 || durationMin > 480) {
       setError("Duration must be between 15 and 480 minutes.");
       return;
@@ -224,6 +262,7 @@ export function LessonModal({
   };
 
   const showRecurrenceControls = !isEdit || !lesson?.isRecurring || scope !== "single";
+  const autoPriceCents = calcLessonPriceCents(hourlyRateCents, effectiveDurationMin);
 
   return (
     <Modal
@@ -325,12 +364,7 @@ export function LessonModal({
           </Field>
 
           <Field label="Start time" htmlFor="lesson-time">
-            <Input
-              id="lesson-time"
-              type="time"
-              value={timeStr}
-              onChange={(e) => setTimeStr(e.target.value)}
-            />
+            <TimeWheelPicker id="lesson-time" value={timeStr} onChange={setTimeStr} />
           </Field>
 
           <Field label={`Price (${currency})`} htmlFor="lesson-price">
@@ -338,8 +372,32 @@ export function LessonModal({
               id="lesson-price"
               inputMode="decimal"
               value={priceRaw}
-              onChange={(e) => setPriceRaw(e.target.value)}
+              onChange={(e) => {
+                setPriceEditedManually(true);
+                setPriceRaw(e.target.value);
+              }}
             />
+            {hourlyRateCents > 0 ? (
+              <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+                <span>
+                  {priceEditedManually
+                    ? `Rate: ${formatMoney(autoPriceCents, currency)}`
+                    : `${formatMoney(Math.round(hourlyRateCents), currency)}/h × ${effectiveDurationMin}m`}
+                </span>
+                {priceEditedManually ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPriceEditedManually(false);
+                      setPriceRaw(centsToInputValue(autoPriceCents));
+                    }}
+                    className="cursor-pointer font-medium text-accent hover:underline"
+                  >
+                    Reset
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
           </Field>
         </div>
 
@@ -349,10 +407,10 @@ export function LessonModal({
               <button
                 key={preset}
                 type="button"
-                onClick={() => setDurationMin(preset)}
+                onClick={() => applyDuration(preset)}
                 className={clsx(
                   "cursor-pointer rounded-sm border px-2.5 py-1 text-[12px]",
-                  durationMin === preset
+                  effectiveDurationMin === preset && durationStr === String(preset)
                     ? "border-accent bg-accent-soft font-medium text-accent-ink"
                     : "border-line bg-surface text-ink-soft hover:bg-surface-muted",
                 )}
@@ -366,8 +424,12 @@ export function LessonModal({
               min={15}
               max={480}
               step={5}
-              value={durationMin}
-              onChange={(e) => setDurationMin(Number(e.target.value) || 60)}
+              value={durationStr}
+              onChange={(e) => {
+                const raw = e.target.value;
+                const val = Number(raw);
+                applyDuration(Number.isFinite(val) && val > 0 ? Math.round(val) : 0, raw);
+              }}
               className="w-24"
             />
           </div>

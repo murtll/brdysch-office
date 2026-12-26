@@ -6,10 +6,14 @@ import { config } from "../lib/config";
 export async function authRoutes(app: FastifyInstance): Promise<void> {
   app.get("/config", async () => ({ idUrl: config.idPublicUrl }));
 
-  app.get("/auth/me", async (request, reply) => ({
-    user: await requireUser(request, reply),
-    idUrl: config.idPublicUrl,
-  }));
+  app.get("/auth/me", async (request, reply) => {
+    const query = request.query as { tz?: string };
+    const browserTimezone = typeof query.tz === "string" ? query.tz.trim() : undefined;
+    return {
+      user: await requireUser(request, reply, { browserTimezone }),
+      idUrl: config.idPublicUrl,
+    };
+  });
 
   app.post("/auth/logout", async (request, reply) => {
     const clearCookie = await logoutIdSession(request.headers.cookie).catch(() => null);

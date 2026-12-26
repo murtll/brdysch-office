@@ -1,5 +1,5 @@
 import { STUDENT_COLOR_META } from "@shared/constants";
-import { formatMoney } from "@shared/money";
+import { calcLessonPriceCents, formatMoney } from "@shared/money";
 import { addDaysToDate, zonedDateTimeToUtc, zonedParts } from "@shared/schedule";
 import type {
   CalendarLesson,
@@ -30,6 +30,7 @@ import { RecurrenceScopeModal } from "@/features/schedule/RecurrenceScopeModal";
 import { buildMonthGrid, startOfDayUtc, startOfWeekUtc } from "@/features/schedule/calendarLayout";
 import { StudentFormModal } from "@/features/students/StudentFormModal";
 import { TopUpModal } from "@/features/students/TopUpModal";
+import { browserTimeZone, formatTimeZoneLabel } from "@/lib/format";
 import { useAuthStore } from "@/store/authStore";
 import { useUiStore } from "@/store/uiStore";
 import { useViewModeStore } from "@/store/viewModeStore";
@@ -75,7 +76,7 @@ export function SchedulePage() {
   const toggleMode = useViewModeStore((s) => s.toggleMode);
   const pushToast = useUiStore((s) => s.pushToast);
   const currency = user?.currency ?? "RUB";
-  const timeZone = user?.timezone ?? "UTC";
+  const timeZone = user?.timezone ?? browserTimeZone();
 
   const isTeacherMode = mode === "teacher";
 
@@ -203,10 +204,20 @@ export function SchedulePage() {
   ) => {
     setActionBusy(true);
     try {
+      let nextPriceCents: number | undefined = undefined;
+      if (nextDurationMin !== lesson.durationMin && lesson.durationMin > 0) {
+        const stu = studentById.get(lesson.studentId);
+        if (stu && stu.defaultRateCents > 0 && lesson.priceCents === calcLessonPriceCents(stu.defaultRateCents, lesson.durationMin)) {
+          nextPriceCents = calcLessonPriceCents(stu.defaultRateCents, nextDurationMin);
+        } else {
+          nextPriceCents = Math.round((lesson.priceCents * nextDurationMin) / lesson.durationMin);
+        }
+      }
       await updateLesson(lesson.seriesId, lesson.originalDate, {
         scope,
         startAt: nextStartAt,
         durationMin: nextDurationMin,
+        ...(nextPriceCents !== undefined ? { priceCents: nextPriceCents } : {}),
       });
       await refresh();
     } catch (err) {
@@ -262,7 +273,7 @@ export function SchedulePage() {
             variant="primary"
             size="sm"
             icon={<Plus size={15} />}
-            onClick={() => openCreateAt(Date.now())}
+            onClick={() => openCreateAt(Math.ceil(Date.now() / 3_600_000) * 3_600_000)}
           >
             New lesson
           </Button>
@@ -458,8 +469,8 @@ export function SchedulePage() {
             </div>
           )}
 
-          {/* Subtle role switcher at bottom-left */}
-          <div className="pt-0.5">
+          {/* Subtle role & timezone footer at bottom-left */}
+          <div className="flex flex-col gap-1 pt-0.5">
             <button
               type="button"
               onClick={handleSwitchMode}
@@ -467,6 +478,13 @@ export function SchedulePage() {
             >
               {isTeacherMode ? "Switch to Student view" : "Switch to Teacher view"}
             </button>
+            <Link
+              to="/account"
+              className="px-1 text-[11px] text-ink-faint transition-colors hover:text-ink-muted"
+              title="Change timezone in settings"
+            >
+              {formatTimeZoneLabel(timeZone)}
+            </Link>
           </div>
         </aside>
 

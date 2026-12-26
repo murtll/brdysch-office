@@ -21,6 +21,7 @@ import {
   listStudentsByTeacher,
   updateStudent,
 } from "../db/students";
+import { getOrCreateTeacherSettings } from "../db/teacherSettings";
 import { ApiError } from "../lib/errors";
 import { newId } from "../lib/ids";
 
@@ -177,7 +178,10 @@ export async function acceptInvite(
       return { studentRecordId: matchedByEmail.id, teacherId: invite.teacherId, alreadyLinked: false };
     }
 
-    const teacherStudents = await listStudentsByTeacher(invite.teacherId, { includeArchived: true }, trx);
+    const [teacherStudents, teacherSettings] = await Promise.all([
+      listStudentsByTeacher(invite.teacherId, { includeArchived: true }, trx),
+      getOrCreateTeacherSettings(invite.teacherId, trx),
+    ]);
     const color = STUDENT_COLORS[teacherStudents.length % STUDENT_COLORS.length] ?? "blue";
     const created = await insertStudent(
       {
@@ -188,7 +192,7 @@ export async function acceptInvite(
         contact: user.email,
         notes: "",
         color,
-        defaultRateCents: 0,
+        defaultRateCents: teacherSettings.defaultRateCents,
         balanceCents: 0,
         now,
       },

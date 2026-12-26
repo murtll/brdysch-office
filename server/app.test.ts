@@ -671,4 +671,152 @@ describe("Brdysch Office API", () => {
     expect(balances.get(stuAId)).toBe(4500_00);
     expect(balances.get(stuBId)).toBe(9900_00);
   });
+
+  it("initializes timezone from browser query once and preserves explicit user timezone changes", async () => {
+    const teacher = createVerifiedTeacher("tz-user@example.com", "TZ Teacher");
+
+    // First /auth/me with browser tz sets it
+    const me1 = await app.inject({
+      method: "GET",
+      url: "/api/auth/me?tz=Europe/Moscow",
+      headers: { cookie: teacher.cookie },
+    });
+    expect(me1.statusCode).toBe(200);
+    expect(me1.json().user.timezone).toBe("Europe/Moscow");
+
+    // Explicit change to UTC is preserved even if another browser sends a different tz
+    const tzPatch = await app.inject({
+      method: "PATCH",
+      url: "/api/account/timezone",
+      headers: { cookie: teacher.cookie },
+      payload: { timezone: "UTC" },
+    });
+    expect(tzPatch.statusCode).toBe(200);
+    expect(tzPatch.json().user.timezone).toBe("UTC");
+
+    const me2 = await app.inject({
+      method: "GET",
+      url: "/api/auth/me?tz=Asia/Tokyo",
+      headers: { cookie: teacher.cookie },
+    });
+    expect(me2.statusCode).toBe(200);
+    expect(me2.json().user.timezone).toBe("UTC");
+  });
+
+  it("supports 3-level hourly pricing: teacher default -> student default -> lesson price & duration scaling", async () => {
+    const teacher = createVerifiedTeacher("rates-teacher@example.com", "Rates Teacher");
+    const invitedStudent = createVerifiedTeacher("rates-student@example.com", "Invited Student");
+
+    // Level 1: Teacher sets default hourly rate
+    const rateRes = await app.inject({
+      method: "PATCH",
+      url: "/api/account/default-rate",
+      headers: { cookie: teacher.cookie },
+      payload: { defaultRateCents: 2000_00 },
+    });
+    expect(rateRes.statusCode).toBe(200);
+    expect(rateRes.json().user.defaultRateCents).toBe(2000_00);
+
+    // Manual student created without explicit rate inherits teacher default rate
+    const manualRes = await app.inject({
+      method: "POST",
+      url: "/api/students",
+      headers: { cookie: teacher.cookie },
+      payload: { name: "Manual Pupil" },
+    });
+    expect(manualRes.statusCode).toBe(201);
+    expect(manualRes.json().student.defaultRateCents).toBe(2000_00);
+
+    // Invited student joining via referral link also inherits teacher default rate
+    const refRes = await app.inject({ method: "GET", url: "/api/invites/referral", headers: { cookie: teacher.cookie } });
+    const token = (refRes.json().invite.url as string).split("/invite/")[1]!;
+    const joinRes = await app.inject({
+      method: "POST",
+      url: `/api/invites/${token}/accept`,
+      headers: { cookie: invitedStudent.cookie },
+    });
+    expect(joinRes.statusCode).toBe(200);
+    const invitedId = joinRes.json().studentRecordId as string;
+
+    const invitedDetail = await app.inject({
+      method: "GET",
+      url: `/api/students/${invitedId}`,
+      headers: { cookie: teacher.cookie },
+    });
+    expect(invitedDetail.json().student.defaultRateCents).toBe(2000_00);
+
+    // Level 2: Teacher changes default rate for this specific student
+    const stuPatch = await app.inject({
+      method: "PATCH",
+      url: `/api/students/${invitedId}`,
+      headers: { cookie: teacher.cookie },
+      payload: { defaultRateCents: 2500_00 },
+    });
+    expect(stuPatch.statusCode).toBe(200);
+    expect(stuPatch.json().student.defaultRateCents).toBe(2500_00);
+
+    // Level 3: Create lesson (60 min @ 2500/h) and verify duration change scales price proportionally
+    const startAt = Date.now() + 3 * 24 * 60 * 60 * 1000;
+    const dateKey = new Date(startAt).toISOString().slice(0, 10);
+    const createLessonRes = await app.inject({
+      method: "POST",
+      url: "/api/schedule/lessons",
+      headers: { cookie: teacher.cookie },
+      payload: {
+        studentId: invitedId,
+        startAt,
+        durationMin: 60,
+        priceCents: 2500_00,
+        timezone: "UTC",
+        recurrenceKind: "none",
+      },
+    });
+    expect(createLessonRes.statusCode).toBe(201);
+    const seriesId = createLessonRes.json().series.id as string;
+
+    // Resize duration 60 -> 90 min without explicit priceCents -> 3750_00
+    const resize90 = await app.inject({
+      method: "PATCH",
+      url: `/api/schedule/lessons/${seriesId}/${dateKey}`,
+      headers: { cookie: teacher.cookie },
+      payload: { scope: "single", durationMin: 90 },
+    });
+    expect(resize90.statusCode).toBe(200);
+
+    const sched90 = await app.inject({
+      method: "GET",
+      url: `/api/schedule?from=${startAt - 3600_000}&to=${startAt + 4 * 3600_000}`,
+      headers: { cookie: teacher.cookie },
+    });
+    expect(sched90.json().lessons[0].priceCents).toBe(3750_00);
+    expect(sched90.json().lessons[0].durationMin).toBe(90);
+
+    // Resize 90 -> 45 min -> 1875_00
+    await app.inject({
+      method: "PATCH",
+      url: `/api/schedule/lessons/${seriesId}/${dateKey}`,
+      headers: { cookie: teacher.cookie },
+      payload: { scope: "single", durationMin: 45 },
+    });
+    const sched45 = await app.inject({
+      method: "GET",
+      url: `/api/schedule?from=${startAt - 3600_000}&to=${startAt + 4 * 3600_000}`,
+      headers: { cookie: teacher.cookie },
+    });
+    expect(sched45.json().lessons[0].priceCents).toBe(1875_00);
+
+    // Explicit lesson price override wins
+    await app.inject({
+      method: "PATCH",
+      url: `/api/schedule/lessons/${seriesId}/${dateKey}`,
+      headers: { cookie: teacher.cookie },
+      payload: { scope: "single", durationMin: 45, priceCents: 1200_00 },
+    });
+    const schedCustom = await app.inject({
+      method: "GET",
+      url: `/api/schedule?from=${startAt - 3600_000}&to=${startAt + 4 * 3600_000}`,
+      headers: { cookie: teacher.cookie },
+    });
+    expect(schedCustom.json().lessons[0].priceCents).toBe(1200_00);
+  });
 });

@@ -127,7 +127,7 @@ export function TeachersPage() {
                     {lessonsLeft !== null ? (
                       <div className="text-[12px] text-ink-muted">
                         {lessonsLeft >= 0
-                          ? `${lessonsLeft} ${lessonsLeft === 1 ? "lesson" : "lessons"}`
+                          ? `${lessonsLeft}h prepaid`
                           : "Debt"}
                       </div>
                     ) : null}

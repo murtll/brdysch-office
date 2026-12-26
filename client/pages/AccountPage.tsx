@@ -1,14 +1,20 @@
 import { CURRENCIES } from "@shared/constants";
+import { centsToInputValue, parseMoneyToCents } from "@shared/money";
 import type { CurrencyCode, Theme } from "@shared/types";
-import { ArrowLeft, ExternalLink, Moon, Sun } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { ArrowLeft, ExternalLink, Moon, RotateCcw, Sun } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { updateAccountCurrency, updateAccountTheme, updateAccountTimezone } from "@/api/account";
+import {
+  updateAccountCurrency,
+  updateAccountDefaultRate,
+  updateAccountTheme,
+  updateAccountTimezone,
+} from "@/api/account";
 import { describeApiError } from "@/api/client";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
-import { Field, Select } from "@/components/Field";
-import { browserTimeZone } from "@/lib/format";
+import { Field, Input, Select } from "@/components/Field";
+import { browserTimeZone, formatTimeZoneLabel, listAllTimeZones } from "@/lib/format";
 import { useAuthStore } from "@/store/authStore";
 import { useThemeStore } from "@/store/themeStore";
 import { useUiStore } from "@/store/uiStore";
@@ -23,23 +29,6 @@ function Section({ title, description, children }: { title: string; description:
   );
 }
 
-const COMMON_TIMEZONES = Array.from(
-  new Set([
-    browserTimeZone(),
-    "UTC",
-    "Europe/Moscow",
-    "Europe/Minsk",
-    "Europe/London",
-    "Europe/Berlin",
-    "Asia/Almaty",
-    "Asia/Tbilisi",
-    "Asia/Yerevan",
-    "Asia/Dubai",
-    "America/New_York",
-    "America/Los_Angeles",
-  ]),
-);
-
 export function AccountPage() {
   const user = useAuthStore((s) => s.user);
   const idUrl = useAuthStore((s) => s.idUrl);
@@ -48,10 +37,30 @@ export function AccountPage() {
   const setTheme = useThemeStore((s) => s.setTheme);
   const pushToast = useUiStore((s) => s.pushToast);
 
+  const detectedTz = browserTimeZone();
+
   const [currency, setCurrency] = useState<CurrencyCode>(user?.currency ?? "RUB");
-  const [timezone, setTimezone] = useState(user?.timezone ?? "UTC");
+  const [timezone, setTimezone] = useState(user?.timezone ?? detectedTz);
+  const [defaultRateRaw, setDefaultRateRaw] = useState(
+    user && user.defaultRateCents > 0 ? centsToInputValue(user.defaultRateCents) : "",
+  );
   const [prefsBusy, setPrefsBusy] = useState(false);
   const [prefsNotice, setPrefsNotice] = useState<string | null>(null);
+  const [rateBusy, setRateBusy] = useState(false);
+  const [rateError, setRateError] = useState<string | null>(null);
+  const [rateNotice, setRateNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    setCurrency(user.currency);
+    setTimezone(user.timezone);
+    setDefaultRateRaw(user.defaultRateCents > 0 ? centsToInputValue(user.defaultRateCents) : "");
+  }, [user]);
+
+  const timezoneOptions = useMemo(() => {
+    const zones = listAllTimeZones(timezone);
+    return zones.map((tz) => ({ value: tz, label: formatTimeZoneLabel(tz) }));
+  }, [timezone]);
 
   if (!user) return null;
 
@@ -84,6 +93,27 @@ export function AccountPage() {
       pushToast({ message: describeApiError(err), tone: "error" });
     } finally {
       setPrefsBusy(false);
+    }
+  };
+
+  const saveDefaultRate = async () => {
+    setRateError(null);
+    setRateNotice(null);
+    const cents = defaultRateRaw.trim() === "" ? 0 : parseMoneyToCents(defaultRateRaw);
+    if (cents === null) {
+      setRateError("Enter a valid hourly rate.");
+      return;
+    }
+    setRateBusy(true);
+    try {
+      const updated = await updateAccountDefaultRate(cents);
+      setUser(updated);
+      setDefaultRateRaw(updated.defaultRateCents > 0 ? centsToInputValue(updated.defaultRateCents) : "");
+      setRateNotice("Default hourly rate saved.");
+    } catch (err) {
+      pushToast({ message: describeApiError(err), tone: "error" });
+    } finally {
+      setRateBusy(false);
     }
   };
 
@@ -131,6 +161,43 @@ export function AccountPage() {
           </div>
         </Section>
 
+        <Section
+          title="Default hourly rate"
+          description="Automatically assigned as the hourly rate when new students join or are added."
+        >
+          <form
+            className="flex flex-col gap-3 sm:flex-row sm:items-end"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void saveDefaultRate();
+            }}
+          >
+            <Field
+              label={`Hourly rate (${currency}/h)`}
+              htmlFor="account-default-rate"
+              error={rateError}
+              className="flex-1"
+            >
+              <Input
+                id="account-default-rate"
+                inputMode="decimal"
+                placeholder="1500"
+                value={defaultRateRaw}
+                disabled={rateBusy}
+                onChange={(e) => {
+                  setDefaultRateRaw(e.target.value);
+                  setRateNotice(null);
+                  setRateError(null);
+                }}
+              />
+            </Field>
+            <Button type="submit" variant="primary" size="sm" disabled={rateBusy} className="h-9">
+              {rateBusy ? "Saving…" : "Save rate"}
+            </Button>
+          </form>
+          {rateNotice ? <p className="mt-2 text-[12px] text-success">{rateNotice}</p> : null}
+        </Section>
+
         <Section title="Currency & timezone" description="Used for student balances, lesson rates, and calendar times.">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Currency" htmlFor="account-currency">
@@ -162,13 +229,26 @@ export function AccountPage() {
                   void savePreferences(currency, val);
                 }}
               >
-                {COMMON_TIMEZONES.includes(timezone) ? null : <option value={timezone}>{timezone}</option>}
-                {COMMON_TIMEZONES.map((tz) => (
-                  <option key={tz} value={tz}>
-                    {tz}
+                {timezoneOptions.map((tz) => (
+                  <option key={tz.value} value={tz.value}>
+                    {tz.label}
                   </option>
                 ))}
               </Select>
+              {timezone !== detectedTz ? (
+                <button
+                  type="button"
+                  disabled={prefsBusy}
+                  onClick={() => {
+                    setTimezone(detectedTz);
+                    void savePreferences(currency, detectedTz);
+                  }}
+                  className="mt-0.5 inline-flex w-fit cursor-pointer items-center gap-1 text-[12px] font-medium text-accent hover:underline"
+                >
+                  <RotateCcw size={11} />
+                  Use browser timezone ({detectedTz})
+                </button>
+              ) : null}
             </Field>
           </div>
           {prefsNotice ? <p className="mt-2 text-[12px] text-success">{prefsNotice}</p> : null}

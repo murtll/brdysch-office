@@ -10,7 +10,7 @@ import { AppShell } from "@/components/AppShell";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { Spinner } from "@/components/Spinner";
-import { formatDateTime } from "@/lib/format";
+import { browserTimeZone, formatDateTime } from "@/lib/format";
 import { useAuthStore } from "@/store/authStore";
 
 const TX_LABEL: Record<TransactionKind, string> = {
@@ -23,7 +23,7 @@ const TX_LABEL: Record<TransactionKind, string> = {
 export function TeacherDetailPage() {
   const { teacherRecordId } = useParams<{ teacherRecordId: string }>();
   const user = useAuthStore((s) => s.user);
-  const timeZone = user?.timezone ?? "UTC";
+  const timeZone = user?.timezone ?? browserTimeZone();
 
   const [teacher, setTeacher] = useState<TeacherRelation | null>(null);
   const [transactions, setTransactions] = useState<BalanceTransaction[]>([]);
@@ -100,7 +100,7 @@ export function TeacherDetailPage() {
                   <p className="text-[13px] text-ink-muted">
                     {teacher.teacherEmail}
                     {teacher.defaultRateCents > 0
-                      ? ` · Standard lesson: ${formatMoney(teacher.defaultRateCents, teacher.currency)}`
+                      ? ` · Hourly rate: ${formatMoney(teacher.defaultRateCents, teacher.currency)}/h`
                       : ""}
                   </p>
                 </div>
@@ -125,7 +125,7 @@ export function TeacherDetailPage() {
                 {teacher.defaultRateCents > 0 ? (
                   <div className="mt-0.5 text-[12px] text-ink-muted">
                     {teacher.balanceCents >= 0
-                      ? `${Math.floor(teacher.balanceCents / teacher.defaultRateCents)} prepaid lessons`
+                      ? `${Math.floor(teacher.balanceCents / teacher.defaultRateCents)} prepaid hours`
                       : "Balance is in debt"}
                   </div>
                 ) : null}
@@ -135,7 +135,7 @@ export function TeacherDetailPage() {
             <div className="grid gap-5 lg:grid-cols-2">
               <section className="rounded-md border border-line bg-surface shadow-xs">
                 <div className="flex items-center justify-between border-b border-line px-4 py-3">
-                  <h2 className="text-sm font-semibold text-ink">Lessons (-30d / +60d)</h2>
+                  <h2 className="text-sm font-semibold text-ink">Lessons</h2>
                   <Link to="/schedule" className="text-[12px] font-medium text-accent hover:underline">
                     Open calendar
                   </Link>

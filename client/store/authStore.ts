@@ -1,6 +1,7 @@
 import type { UserPublic } from "@shared/types";
 import { create } from "zustand";
 import { fetchConfig, fetchMe, logout as logoutRequest } from "@/api/auth";
+import { browserTimeZone } from "@/lib/format";
 import { useThemeStore } from "./themeStore";
 
 export interface AuthStore {
@@ -22,7 +23,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
   },
   me: async () => {
     try {
-      const res = await fetchMe();
+      const res = await fetchMe(browserTimeZone());
       useThemeStore.getState().setTheme(res.user.theme);
       set({ user: res.user, idUrl: res.idUrl, status: "authenticated" });
     } catch {

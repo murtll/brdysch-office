@@ -11,6 +11,8 @@ export interface TeacherSettingsTable {
   user_id: string;
   currency: CurrencyCode;
   timezone: string;
+  timezone_set: boolean;
+  default_rate_cents: number | string;
   updated_at: number | string;
 }
 

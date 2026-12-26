@@ -23,6 +23,9 @@ export const CurrencyBody = Type.Object({
 export const TimezoneBody = Type.Object({
   timezone: Type.String({ minLength: 1, maxLength: 80 }),
 });
+export const DefaultRateBody = Type.Object({
+  defaultRateCents: Type.Number(),
+});
 
 export const StudentColorSchema = Type.Union([
   Type.Literal("blue"),

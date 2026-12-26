@@ -88,7 +88,7 @@ export function TopUpModal({ student, currency, onClose, onSuccess }: TopUpModal
                   onClick={() => setAmountRaw(centsToInputValue(cents))}
                   className="cursor-pointer rounded-sm border border-line bg-surface-sunken px-2.5 py-1 text-[12px] text-ink-soft hover:border-line-strong hover:bg-surface-muted hover:text-ink"
                 >
-                  +{count} {count === 1 ? "lesson" : "lessons"} ({formatMoney(cents, currency)})
+                  +{count}h ({formatMoney(cents, currency)})
                 </button>
               );
             })}

@@ -15,3 +15,8 @@ export async function updateAccountTimezone(timezone: string): Promise<UserPubli
   const res = await api.patch<{ user: UserPublic }>("/account/timezone", { timezone });
   return res.user;
 }
+
+export async function updateAccountDefaultRate(defaultRateCents: number): Promise<UserPublic> {
+  const res = await api.patch<{ user: UserPublic }>("/account/default-rate", { defaultRateCents });
+  return res.user;
+}

@@ -14,7 +14,7 @@ import { LessonModal } from "@/features/schedule/LessonModal";
 import { AdjustBalanceModal } from "@/features/students/AdjustBalanceModal";
 import { StudentFormModal } from "@/features/students/StudentFormModal";
 import { TopUpModal } from "@/features/students/TopUpModal";
-import { formatDateTime } from "@/lib/format";
+import { browserTimeZone, formatDateTime } from "@/lib/format";
 import { useAuthStore } from "@/store/authStore";
 import { useUiStore } from "@/store/uiStore";
 
@@ -29,7 +29,7 @@ export function StudentDetailPage() {
   const { studentId } = useParams<{ studentId: string }>();
   const user = useAuthStore((s) => s.user);
   const currency = user?.currency ?? "RUB";
-  const timeZone = user?.timezone ?? "UTC";
+  const timeZone = user?.timezone ?? browserTimeZone();
   const pushToast = useUiStore((s) => s.pushToast);
 
   const [student, setStudent] = useState<Student | null>(null);
@@ -112,7 +112,7 @@ export function StudentDetailPage() {
                       <p className="text-[13px] text-ink-muted">
                         {student.contact || "No contact"}
                         {student.defaultRateCents > 0
-                          ? ` · Default rate: ${formatMoney(student.defaultRateCents, currency)}`
+                          ? ` · Hourly rate: ${formatMoney(student.defaultRateCents, currency)}/h`
                           : ""}
                       </p>
                     </div>
@@ -172,7 +172,7 @@ export function StudentDetailPage() {
                   {student.defaultRateCents > 0 ? (
                     <div className="mt-0.5 text-[12px] text-ink-muted">
                       {student.balanceCents >= 0
-                        ? `${Math.floor(student.balanceCents / student.defaultRateCents)} prepaid lessons`
+                        ? `${Math.floor(student.balanceCents / student.defaultRateCents)} prepaid hours`
                         : "Balance is in debt"}
                     </div>
                   ) : null}
@@ -194,7 +194,7 @@ export function StudentDetailPage() {
               {/* Lessons */}
               <section className="rounded-md border border-line bg-surface shadow-xs">
                 <div className="flex items-center justify-between border-b border-line px-4 py-3">
-                  <h2 className="text-sm font-semibold text-ink">Lessons (-30d / +60d)</h2>
+                  <h2 className="text-sm font-semibold text-ink">Lessons</h2>
                   <Button size="sm" icon={<CalendarPlus size={14} />} onClick={() => setLessonOpen(true)}>
                     Schedule
                   </Button>
@@ -212,7 +212,7 @@ export function StudentDetailPage() {
                           <div className={clsx("truncate font-medium text-ink", l.status === "cancelled" && "line-through opacity-60")}>
                             {l.title || l.studentName}
                           </div>
-                          <div className="text-[12px] text-ink-muted">{formatDateTime(l.startAt, l.timezone)}</div>
+                          <div className="text-[12px] text-ink-muted">{formatDateTime(l.startAt, timeZone)}</div>
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
                           <span className="tabular-nums font-medium text-ink-soft">

@@ -119,11 +119,11 @@ export function AppShell({ primaryAction, children }: AppShellProps) {
             {user ? (
               <Link
                 to="/account"
-                className="hidden items-center gap-2 rounded-sm px-1.5 py-1 text-[13px] text-ink-soft hover:bg-surface-muted sm:flex"
+                className="flex items-center gap-2 rounded-sm px-1.5 py-1 text-[13px] text-ink-soft hover:bg-surface-muted"
                 title="Office & account settings"
               >
                 <Avatar name={user.name} src={user.avatarUrl} colorKey={user.id} size="sm" />
-                <span className="max-w-[140px] truncate">{user.name}</span>
+                <span className="hidden max-w-[140px] truncate sm:inline">{user.name}</span>
               </Link>
             ) : null}
             <Button variant="ghost" size="sm" icon={<LogOut size={14} />} onClick={() => void signOut()}>

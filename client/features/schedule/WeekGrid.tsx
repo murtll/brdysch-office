@@ -11,7 +11,6 @@ import {
   HOUR_HEIGHT,
   buildWeekDays,
   layoutDayLessons,
-  snapMinutes,
   type DayColumn,
 } from "./calendarLayout";
 
@@ -238,10 +237,8 @@ export function WeekGrid({
                     if (!canCreate || disabled || dragRef.current || suppressClickRef.current) return;
                     const rect = e.currentTarget.getBoundingClientRect();
                     const y = Math.max(0, e.clientY - rect.top);
-                    const rawMin = Math.floor((y / HOUR_HEIGHT) * 60);
-                    const snapped = snapMinutes(rawMin, 30);
-                    const hour = Math.floor(snapped / 60);
-                    const minute = snapped % 60;
+                    const hour = Math.max(0, Math.min(23, Math.floor(y / HOUR_HEIGHT)));
+                    const minute = 0;
                     const slotStart = zonedDateTimeToUtc(
                       { year: day.year, month: day.month, day: day.day, hour, minute, second: 0 },
                       timeZone,
@@ -399,7 +396,7 @@ export function WeekGrid({
                         <span className="tabular-nums text-[11px]">
                           {`${String(Math.floor(drag.currentStartMin / 60)).padStart(2, "0")}:${String(
                             drag.currentStartMin % 60,
-                          ).padStart(2, "0")}`}
+                          ).padStart(2, "0")}${drag.kind === "resize" ? ` (${drag.currentDurationMin}m)` : ""}`}
                         </span>
                       </div>
                     </div>

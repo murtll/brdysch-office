@@ -55,3 +55,47 @@ export function browserTimeZone(): string {
     return "UTC";
   }
 }
+
+const FALLBACK_TIMEZONES = [
+  "UTC",
+  "Europe/Moscow",
+  "Europe/Minsk",
+  "Europe/London",
+  "Europe/Berlin",
+  "Asia/Almaty",
+  "Asia/Tbilisi",
+  "Asia/Yerevan",
+  "Asia/Dubai",
+  "America/New_York",
+  "America/Los_Angeles",
+];
+
+export function listAllTimeZones(extra?: string): string[] {
+  let zones: string[] = [];
+  try {
+    if (typeof Intl.supportedValuesOf === "function") {
+      zones = Intl.supportedValuesOf("timeZone");
+    }
+  } catch {
+    zones = [];
+  }
+  const set = new Set<string>(zones.length > 0 ? zones : FALLBACK_TIMEZONES);
+  set.add("UTC");
+  set.add(browserTimeZone());
+  if (extra) set.add(extra);
+  return Array.from(set);
+}
+
+export function formatTimeZoneLabel(timeZone: string, now = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      timeZoneName: "shortOffset",
+    }).formatToParts(now);
+    const offset = parts.find((p) => p.type === "timeZoneName")?.value ?? "";
+    const normalized = offset === "GMT" ? "UTC+0" : offset.replace(/^GMT/, "UTC");
+    return normalized ? `${timeZone} (${normalized})` : timeZone;
+  } catch {
+    return timeZone;
+  }
+}

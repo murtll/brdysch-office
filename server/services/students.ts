@@ -11,6 +11,7 @@ import {
   listStudentsByTeacher,
   updateStudent,
 } from "../db/students";
+import { getOrCreateTeacherSettings } from "../db/teacherSettings";
 import { insertTransaction, listStudentTransactions } from "../db/transactions";
 import { ApiError } from "../lib/errors";
 import { newId } from "../lib/ids";
@@ -95,7 +96,10 @@ export async function createStudent(
   const contact = (input.contact ?? "").trim().slice(0, 120);
   const notes = (input.notes ?? "").trim().slice(0, 2000);
   const color = assertColor(input.color ?? "blue");
-  const defaultRateCents = assertNonNegMoney(Math.round(input.defaultRateCents ?? 0), "Default rate");
+  const rawRate = input.defaultRateCents !== undefined
+    ? input.defaultRateCents
+    : (await getOrCreateTeacherSettings(teacherId)).defaultRateCents;
+  const defaultRateCents = assertNonNegMoney(Math.round(rawRate), "Default rate");
   const initialBalanceCents = Math.round(input.initialBalanceCents ?? 0);
   if (!Number.isInteger(initialBalanceCents) || Math.abs(initialBalanceCents) > MAX_MONEY_CENTS) {
     throw new ApiError("validation_error", "Initial balance is out of range");

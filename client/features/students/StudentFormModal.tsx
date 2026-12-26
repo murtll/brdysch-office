@@ -8,6 +8,7 @@ import { createStudent, updateStudent } from "@/api/students";
 import { Button } from "@/components/Button";
 import { Field, Input, TextArea } from "@/components/Field";
 import { Modal } from "@/components/Modal";
+import { useAuthStore } from "@/store/authStore";
 
 export interface StudentFormModalProps {
   open: boolean;
@@ -19,6 +20,7 @@ export interface StudentFormModalProps {
 
 export function StudentFormModal({ open, student, currency, onClose, onSaved }: StudentFormModalProps) {
   const isEdit = student !== null;
+  const userDefaultRateCents = useAuthStore((s) => s.user?.defaultRateCents ?? 0);
   const [name, setName] = useState("");
   const [contact, setContact] = useState("");
   const [color, setColor] = useState<StudentColor>("blue");
@@ -42,11 +44,11 @@ export function StudentFormModal({ open, student, currency, onClose, onSaved }: 
       setName("");
       setContact("");
       setColor("blue");
-      setRateRaw("");
+      setRateRaw(userDefaultRateCents > 0 ? centsToInputValue(userDefaultRateCents) : "");
       setInitialBalanceRaw("");
       setNotes("");
     }
-  }, [open, student]);
+  }, [open, student, userDefaultRateCents]);
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -145,7 +147,7 @@ export function StudentFormModal({ open, student, currency, onClose, onSaved }: 
         </div>
 
         <div className={clsx("grid gap-4", isEdit ? "sm:grid-cols-1" : "sm:grid-cols-2")}>
-          <Field label={`Default lesson price (${currency})`} htmlFor="stu-rate" hint="Used to pre-fill new lessons.">
+          <Field label={`Hourly rate (${currency}/h)`} htmlFor="stu-rate" hint="Pre-filled from your default rate; lesson prices scale with duration.">
             <Input
               id="stu-rate"
               inputMode="decimal"

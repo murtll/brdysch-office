@@ -49,3 +49,11 @@ export function formatMoney(
   }
   return `${sign}${numStr}\u00A0${symbol}`;
 }
+
+/** Calculates lesson price in minor units from an hourly rate and duration in minutes. */
+export function calcLessonPriceCents(hourlyRateCents: number, durationMin: number): number {
+  if (!Number.isFinite(hourlyRateCents) || !Number.isFinite(durationMin) || hourlyRateCents <= 0 || durationMin <= 0) {
+    return 0;
+  }
+  return Math.round((hourlyRateCents * durationMin) / 60);
+}

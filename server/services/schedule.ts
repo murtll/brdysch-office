@@ -3,6 +3,7 @@ import {
   MAX_MONEY_CENTS,
   MIN_LESSON_DURATION_MIN,
 } from "../../shared/constants";
+import { calcLessonPriceCents } from "../../shared/money";
 import {
   expandSeriesOccurrences,
   formatDateKey,
@@ -58,6 +59,28 @@ function validateDuration(durationMin: number): number {
     );
   }
   return rounded;
+}
+
+async function resolveUpdatedPriceCents(
+  trx: Db,
+  teacherId: string,
+  studentId: string,
+  prevPriceCents: number,
+  prevDurationMin: number,
+  nextDurationMin: number,
+  explicitPriceCents: number | undefined,
+): Promise<number> {
+  if (explicitPriceCents !== undefined) return validatePrice(explicitPriceCents);
+  if (nextDurationMin === prevDurationMin || prevDurationMin <= 0) return prevPriceCents;
+  const student = await findStudentById(studentId, teacherId, trx);
+  if (
+    student &&
+    student.defaultRateCents > 0 &&
+    prevPriceCents === calcLessonPriceCents(student.defaultRateCents, prevDurationMin)
+  ) {
+    return validatePrice(calcLessonPriceCents(student.defaultRateCents, nextDurationMin));
+  }
+  return validatePrice(Math.round((prevPriceCents * nextDurationMin) / prevDurationMin));
 }
 
 function validatePrice(priceCents: number): number {
@@ -519,14 +542,21 @@ export async function updateLesson(
       const nextStartAt =
         input.startAt !== undefined ? Math.round(input.startAt) : (existing?.overrideStartAt ?? originalStartAt);
       if (!Number.isFinite(nextStartAt)) throw new ApiError("validation_error", "Invalid start time");
+      const prevDurationMin = existing?.overrideDurationMin ?? series.durationMin;
+      const prevPriceCents = existing?.overridePriceCents ?? series.priceCents;
       const nextDurationMin =
         input.durationMin !== undefined
           ? validateDuration(input.durationMin)
-          : (existing?.overrideDurationMin ?? series.durationMin);
-      const nextPriceCents =
-        input.priceCents !== undefined
-          ? validatePrice(input.priceCents)
-          : (existing?.overridePriceCents ?? series.priceCents);
+          : prevDurationMin;
+      const nextPriceCents = await resolveUpdatedPriceCents(
+        trx,
+        teacherId,
+        series.studentId,
+        prevPriceCents,
+        prevDurationMin,
+        nextDurationMin,
+        input.priceCents,
+      );
       const nextTitle =
         input.title !== undefined ? input.title.trim().slice(0, 120) : (existing?.overrideTitle ?? null);
       const nextNotes =
@@ -613,8 +643,15 @@ export async function updateLesson(
       if (!Number.isFinite(nextStartAt)) throw new ApiError("validation_error", "Invalid start time");
       const nextDurationMin =
         input.durationMin !== undefined ? validateDuration(input.durationMin) : series.durationMin;
-      const nextPriceCents =
-        input.priceCents !== undefined ? validatePrice(input.priceCents) : series.priceCents;
+      const nextPriceCents = await resolveUpdatedPriceCents(
+        trx,
+        teacherId,
+        series.studentId,
+        series.priceCents,
+        series.durationMin,
+        nextDurationMin,
+        input.priceCents,
+      );
       const nextRecurrenceKind =
         input.recurrenceKind !== undefined ? validateRecurrenceKind(input.recurrenceKind) : series.recurrenceKind;
       const baseWeekdays =
@@ -709,8 +746,15 @@ export async function updateLesson(
     if (!Number.isFinite(nextStartAt)) throw new ApiError("validation_error", "Invalid start time");
     const nextDurationMin =
       input.durationMin !== undefined ? validateDuration(input.durationMin) : series.durationMin;
-    const nextPriceCents =
-      input.priceCents !== undefined ? validatePrice(input.priceCents) : series.priceCents;
+    const nextPriceCents = await resolveUpdatedPriceCents(
+      trx,
+      teacherId,
+      series.studentId,
+      series.priceCents,
+      series.durationMin,
+      nextDurationMin,
+      input.priceCents,
+    );
     const nextRecurrenceKind =
       input.recurrenceKind !== undefined ? validateRecurrenceKind(input.recurrenceKind) : series.recurrenceKind;
     const allBaseWeekdays =

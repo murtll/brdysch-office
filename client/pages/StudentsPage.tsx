@@ -305,7 +305,7 @@ export function StudentsPage() {
                 <tr className="border-b border-line bg-surface-sunken text-[11px] font-medium uppercase tracking-wide text-ink-muted">
                   <th className="px-4 py-2.5">Student</th>
                   <th className="hidden px-4 py-2.5 sm:table-cell">Contact</th>
-                  <th className="px-4 py-2.5 text-right">Lesson rate</th>
+                  <th className="px-4 py-2.5 text-right">Hourly rate</th>
                   <th className="px-4 py-2.5 text-right">Balance</th>
                   <th className="px-4 py-2.5 text-right">Actions</th>
                 </tr>
@@ -337,7 +337,7 @@ export function StudentsPage() {
                         {stu.contact || "—"}
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums text-ink-soft">
-                        {stu.defaultRateCents > 0 ? formatMoney(stu.defaultRateCents, currency) : "—"}
+                        {stu.defaultRateCents > 0 ? `${formatMoney(stu.defaultRateCents, currency)}/h` : "—"}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div
@@ -355,7 +355,7 @@ export function StudentsPage() {
                         {lessonsLeft !== null ? (
                           <div className="text-[11px] text-ink-muted">
                             {lessonsLeft >= 0
-                              ? `${lessonsLeft} ${lessonsLeft === 1 ? "lesson" : "lessons"}`
+                              ? `${lessonsLeft}h prepaid`
                               : "Debt"}
                           </div>
                         ) : null}
