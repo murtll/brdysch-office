@@ -15,6 +15,7 @@ import {
 import {
   findStudentById,
   findStudentByTeacherAndUser,
+  findUnlinkedStudentByEmailForTeacher,
   insertStudent,
   linkStudentUser,
   listStudentsByTeacher,
@@ -163,6 +164,17 @@ export async function acceptInvite(
         await updateStudent(existing.id, invite.teacherId, { archivedAt: null, now }, trx);
       }
       return { studentRecordId: existing.id, teacherId: invite.teacherId, alreadyLinked: true };
+    }
+
+    // Match an existing manual student card of THIS teacher by email in `contact`.
+    const matchedByEmail = await findUnlinkedStudentByEmailForTeacher(invite.teacherId, user.email, trx);
+    if (matchedByEmail) {
+      await linkStudentUser(matchedByEmail.id, invite.teacherId, user.id, now, trx);
+      if (matchedByEmail.archivedAt !== null) {
+        await updateStudent(matchedByEmail.id, invite.teacherId, { archivedAt: null, now }, trx);
+      }
+      await consumeInviteUse(invite.id, invite.maxUses, trx);
+      return { studentRecordId: matchedByEmail.id, teacherId: invite.teacherId, alreadyLinked: false };
     }
 
     const teacherStudents = await listStudentsByTeacher(invite.teacherId, { includeArchived: true }, trx);

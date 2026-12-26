@@ -546,4 +546,129 @@ describe("Brdysch Office API", () => {
     const roles = (combinedSched.json().lessons as Array<{ viewerRole: string }>).map((l) => l.viewerRole);
     expect(roles).toEqual(["student", "teacher"]);
   });
+
+  it("matches an existing manual student by contact email only for the inviting teacher and keeps balances per-teacher", async () => {
+    const teacherA = createVerifiedTeacher("match-a@example.com", "Teacher A");
+    const teacherB = createVerifiedTeacher("match-b@example.com", "Teacher B");
+    const pupil = createVerifiedTeacher("Pupil.Match@example.com", "Pupil");
+
+    // Both teachers manually create a student card with the pupil email in `contact`
+    const stuARes = await app.inject({
+      method: "POST",
+      url: "/api/students",
+      headers: { cookie: teacherA.cookie },
+      payload: {
+        name: "Pupil (Teacher A card)",
+        contact: "  pupil.match@EXAMPLE.com ",
+        defaultRateCents: 1200_00,
+        initialBalanceCents: 4500_00,
+      },
+    });
+    const stuAId = stuARes.json().student.id as string;
+
+    const stuBRes = await app.inject({
+      method: "POST",
+      url: "/api/students",
+      headers: { cookie: teacherB.cookie },
+      payload: {
+        name: "Pupil (Teacher B card)",
+        contact: "pupil.match@example.com",
+        defaultRateCents: 2000_00,
+        initialBalanceCents: 9900_00,
+      },
+    });
+    const stuBId = stuBRes.json().student.id as string;
+
+    // Teacher A schedules a lesson for their manual student card
+    const startA = Date.now() + 3600_000;
+    await app.inject({
+      method: "POST",
+      url: "/api/schedule/lessons",
+      headers: { cookie: teacherA.cookie },
+      payload: {
+        studentId: stuAId,
+        title: "Pre-existing Lesson A",
+        startAt: startA,
+        durationMin: 60,
+        priceCents: 1200_00,
+        timezone: "UTC",
+        recurrenceKind: "none",
+      },
+    });
+
+    // Teacher B also schedules a lesson for their manual student card
+    await app.inject({
+      method: "POST",
+      url: "/api/schedule/lessons",
+      headers: { cookie: teacherB.cookie },
+      payload: {
+        studentId: stuBId,
+        title: "Pre-existing Lesson B",
+        startAt: startA + 7200_000,
+        durationMin: 60,
+        priceCents: 2000_00,
+        timezone: "UTC",
+        recurrenceKind: "none",
+      },
+    });
+
+    // Pupil accepts ONLY Teacher A general referral link
+    const refA = await app.inject({ method: "GET", url: "/api/invites/referral", headers: { cookie: teacherA.cookie } });
+    const tokenA = (refA.json().invite.url as string).split("/invite/")[1]!;
+
+    const acceptA = await app.inject({
+      method: "POST",
+      url: `/api/invites/${tokenA}/accept`,
+      headers: { cookie: pupil.cookie },
+    });
+    expect(acceptA.statusCode).toBe(200);
+    expect(acceptA.json().studentRecordId).toBe(stuAId);
+    expect(acceptA.json().alreadyLinked).toBe(false);
+
+    // Teacher A still has only 1 student (matched, not duplicated!)
+    const listA = await app.inject({ method: "GET", url: "/api/students", headers: { cookie: teacherA.cookie } });
+    expect(listA.json().students).toHaveLength(1);
+    expect(listA.json().students[0].studentUserId).toBe(pupil.userId);
+
+    // Pupil sees ONLY Teacher A (balance 4500_00 and Lesson A), NOT Teacher B
+    const teachers1 = await app.inject({ method: "GET", url: "/api/teachers", headers: { cookie: pupil.cookie } });
+    expect(teachers1.json().teachers).toHaveLength(1);
+    expect(teachers1.json().teachers[0]).toMatchObject({
+      studentRecordId: stuAId,
+      balanceCents: 4500_00,
+    });
+
+    const sched1 = await app.inject({
+      method: "GET",
+      url: `/api/schedule?from=${startA - 3600_000}&to=${startA + 10 * 3600_000}`,
+      headers: { cookie: pupil.cookie },
+    });
+    expect(sched1.json().lessons.map((l: { title: string }) => l.title)).toEqual(["Pre-existing Lesson A"]);
+
+    // Teacher B card is still unlinked
+    const detailB = await app.inject({ method: "GET", url: `/api/students/${stuBId}`, headers: { cookie: teacherB.cookie } });
+    expect(detailB.json().student.studentUserId).toBeNull();
+
+    // Now Pupil also accepts Teacher B referral link -> matches stuBId with separate balance 9900_00
+    const refB = await app.inject({ method: "GET", url: "/api/invites/referral", headers: { cookie: teacherB.cookie } });
+    const tokenB = (refB.json().invite.url as string).split("/invite/")[1]!;
+    const acceptB = await app.inject({
+      method: "POST",
+      url: `/api/invites/${tokenB}/accept`,
+      headers: { cookie: pupil.cookie },
+    });
+    expect(acceptB.statusCode).toBe(200);
+    expect(acceptB.json().studentRecordId).toBe(stuBId);
+
+    const teachers2 = await app.inject({ method: "GET", url: "/api/teachers", headers: { cookie: pupil.cookie } });
+    expect(teachers2.json().teachers).toHaveLength(2);
+    const balances = new Map(
+      (teachers2.json().teachers as Array<{ studentRecordId: string; balanceCents: number }>).map((t) => [
+        t.studentRecordId,
+        t.balanceCents,
+      ]),
+    );
+    expect(balances.get(stuAId)).toBe(4500_00);
+    expect(balances.get(stuBId)).toBe(9900_00);
+  });
 });

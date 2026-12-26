@@ -133,7 +133,7 @@ export function StudentFormModal({ open, student, currency, onClose, onSaved }: 
               onChange={(e) => setName(e.target.value)}
             />
           </Field>
-          <Field label="Contact" htmlFor="stu-contact" hint="Telegram, phone, or email.">
+          <Field label="Contact" htmlFor="stu-contact" hint="Email (auto-links if student joins via invite), Telegram, or phone.">
             <Input
               id="stu-contact"
               value={contact}

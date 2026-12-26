@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import type { Student, StudentColor } from "../../shared/types";
 import { db, type Db } from "./index";
 
@@ -222,6 +223,25 @@ export async function linkStudentUser(
     .where("id", "=", studentId)
     .where("teacher_id", "=", teacherId)
     .returningAll()
+    .executeTakeFirst();
+  return row ? rowToStudent(row as StudentRow) : null;
+}
+
+export async function findUnlinkedStudentByEmailForTeacher(
+  teacherId: string,
+  email: string,
+  conn: Db = db,
+): Promise<Student | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized || !normalized.includes("@")) return null;
+  const row = await conn
+    .selectFrom("students")
+    .selectAll()
+    .where("teacher_id", "=", teacherId)
+    .where("student_user_id", "is", null)
+    .where(sql<boolean>`lower(btrim(contact)) = ${normalized}`)
+    .orderBy(sql`archived_at IS NOT NULL`, "asc")
+    .orderBy("updated_at", "desc")
     .executeTakeFirst();
   return row ? rowToStudent(row as StudentRow) : null;
 }
