@@ -7,6 +7,8 @@ import { useThemeStore } from "./themeStore";
 export interface AuthStore {
   user: UserPublic | null;
   idUrl: string;
+  boardsUrl: string;
+  cardsUrl: string;
   status: "unknown" | "authenticated" | "anonymous";
   me(): Promise<void>;
   logout(): Promise<void>;
@@ -16,6 +18,8 @@ export interface AuthStore {
 export const useAuthStore = create<AuthStore>((set) => ({
   user: null,
   idUrl: "",
+  boardsUrl: "",
+  cardsUrl: "",
   status: "unknown",
   setUser: (user) => {
     useThemeStore.getState().setTheme(user.theme);
@@ -25,10 +29,22 @@ export const useAuthStore = create<AuthStore>((set) => ({
     try {
       const res = await fetchMe(browserTimeZone());
       useThemeStore.getState().setTheme(res.user.theme);
-      set({ user: res.user, idUrl: res.idUrl, status: "authenticated" });
+      set({
+        user: res.user,
+        idUrl: res.idUrl,
+        boardsUrl: res.boardsUrl,
+        cardsUrl: res.cardsUrl,
+        status: "authenticated",
+      });
     } catch {
-      const cfg = await fetchConfig().catch(() => ({ idUrl: "" }));
-      set({ user: null, idUrl: cfg.idUrl, status: "anonymous" });
+      const cfg = await fetchConfig().catch(() => ({ idUrl: "", boardsUrl: "", cardsUrl: "" }));
+      set({
+        user: null,
+        idUrl: cfg.idUrl,
+        boardsUrl: cfg.boardsUrl,
+        cardsUrl: cfg.cardsUrl,
+        status: "anonymous",
+      });
     }
   },
   logout: async () => {

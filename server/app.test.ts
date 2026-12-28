@@ -74,7 +74,20 @@ describe("Brdysch Office API", () => {
 
     const me = await app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie } });
     expect(me.statusCode).toBe(200);
-    expect(me.json().user.email).toBe("teacher1@example.com");
+    const cfg = await app.inject({ method: "GET", url: "/api/config" });
+    expect(cfg.statusCode).toBe(200);
+    expect(cfg.json()).toMatchObject({
+      idUrl: expect.any(String),
+      boardsUrl: expect.any(String),
+      cardsUrl: expect.any(String),
+    });
+
+    expect(me.json()).toMatchObject({
+      user: { email: "teacher1@example.com" },
+      idUrl: expect.any(String),
+      boardsUrl: expect.any(String),
+      cardsUrl: expect.any(String),
+    });
 
     const themeRes = await app.inject({
       method: "PATCH",

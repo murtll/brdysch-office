@@ -1,6 +1,18 @@
 import { clsx } from "clsx";
-import { Calendar, GraduationCap, LogOut, Moon, Sun, Users } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+  Calendar,
+  ChevronDown,
+  GraduationCap,
+  Layers,
+  LayoutGrid,
+  LogOut,
+  Moon,
+  Settings,
+  SquareArrowOutUpRight,
+  Sun,
+  Users,
+} from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { updateAccountTheme } from "@/api/account";
 import { describeApiError } from "@/api/client";
@@ -17,15 +29,41 @@ export interface AppShellProps {
   children: ReactNode;
 }
 
+const MENU_ITEM_CLASS =
+  "flex w-full cursor-pointer items-center gap-2 rounded-xs px-2 py-1.5 text-left text-[13px] text-ink-soft hover:bg-surface-muted hover:text-ink";
+
 export function AppShell({ primaryAction, children }: AppShellProps) {
   const user = useAuthStore((s) => s.user);
   const idUrl = useAuthStore((s) => s.idUrl);
+  const boardsUrl = useAuthStore((s) => s.boardsUrl);
+  const cardsUrl = useAuthStore((s) => s.cardsUrl);
   const setUser = useAuthStore((s) => s.setUser);
   const logout = useAuthStore((s) => s.logout);
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
   const mode = useViewModeStore((s) => s.mode);
   const pushToast = useUiStore((s) => s.pushToast);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && !menuRef.current?.contains(target)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
 
   const toggleTheme = async () => {
     const next = theme === "dark" ? "light" : "dark";
@@ -48,6 +86,9 @@ export function AppShell({ primaryAction, children }: AppShellProps) {
       window.location.reload();
     }
   };
+
+  const boardsHref = boardsUrl || "https://brdysch.online";
+  const cardsHref = cardsUrl || "https://cards.brdysch.online";
 
   return (
     <div className="flex min-h-full flex-col bg-surface-sunken">
@@ -117,14 +158,61 @@ export function AppShell({ primaryAction, children }: AppShellProps) {
               {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
             </button>
             {user ? (
-              <Link
-                to="/account"
-                className="flex items-center gap-2 rounded-sm px-1.5 py-1 text-[13px] text-ink-soft hover:bg-surface-muted"
-                title="Office & account settings"
-              >
-                <Avatar name={user.name} src={user.avatarUrl} colorKey={user.id} size="sm" />
-                <span className="hidden max-w-[140px] truncate sm:inline">{user.name}</span>
-              </Link>
+              <div ref={menuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen((prev) => !prev)}
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  title="Account & apps"
+                  className={clsx(
+                    "flex cursor-pointer items-center gap-2 rounded-sm px-1.5 py-1 text-[13px] text-ink-soft hover:bg-surface-muted hover:text-ink",
+                    menuOpen && "bg-surface-muted text-ink",
+                  )}
+                >
+                  <Avatar name={user.name} src={user.avatarUrl} colorKey={user.id} size="sm" />
+                  <span className="hidden max-w-[140px] truncate sm:inline">{user.name}</span>
+                  <ChevronDown size={13} className="text-ink-muted" aria-hidden="true" />
+                </button>
+
+                {menuOpen ? (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full z-40 mt-1.5 w-48 rounded-sm border border-line bg-surface p-1 shadow-md"
+                  >
+                    <Link
+                      to="/account"
+                      role="menuitem"
+                      onClick={() => setMenuOpen(false)}
+                      className={MENU_ITEM_CLASS}
+                    >
+                      <Settings size={14} className="shrink-0 text-ink-muted" aria-hidden="true" />
+                      <span>Account settings</span>
+                    </Link>
+                    <div className="my-1 h-px bg-line" role="separator" />
+                    <a
+                      href={boardsHref}
+                      role="menuitem"
+                      onClick={() => setMenuOpen(false)}
+                      className={MENU_ITEM_CLASS}
+                    >
+                      <LayoutGrid size={14} className="shrink-0 text-ink-muted" aria-hidden="true" />
+                      <span>Brdysch Boards</span>
+                      <SquareArrowOutUpRight size={12} className="ml-auto shrink-0 text-ink-faint" aria-hidden="true" />
+                    </a>
+                    <a
+                      href={cardsHref}
+                      role="menuitem"
+                      onClick={() => setMenuOpen(false)}
+                      className={MENU_ITEM_CLASS}
+                    >
+                      <Layers size={14} className="shrink-0 text-ink-muted" aria-hidden="true" />
+                      <span>Brdysch Cards</span>
+                      <SquareArrowOutUpRight size={12} className="ml-auto shrink-0 text-ink-faint" aria-hidden="true" />
+                    </a>
+                  </div>
+                ) : null}
+              </div>
             ) : null}
             <Button variant="ghost" size="sm" icon={<LogOut size={14} />} onClick={() => void signOut()}>
               <span className="hidden sm:inline">Sign out</span>

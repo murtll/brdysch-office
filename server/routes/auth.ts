@@ -4,7 +4,11 @@ import { requireUser } from "../auth/session";
 import { config } from "../lib/config";
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
-  app.get("/config", async () => ({ idUrl: config.idPublicUrl }));
+  app.get("/config", async () => ({
+    idUrl: config.idPublicUrl,
+    boardsUrl: config.boardsPublicUrl,
+    cardsUrl: config.cardsPublicUrl,
+  }));
 
   app.get("/auth/me", async (request, reply) => {
     const query = request.query as { tz?: string };
@@ -12,6 +16,8 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     return {
       user: await requireUser(request, reply, { browserTimezone }),
       idUrl: config.idPublicUrl,
+      boardsUrl: config.boardsPublicUrl,
+      cardsUrl: config.cardsPublicUrl,
     };
   });
 

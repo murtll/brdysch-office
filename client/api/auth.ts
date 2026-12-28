@@ -1,13 +1,19 @@
 import type { UserPublic } from "@shared/types";
 import { api } from "./client";
 
-export async function fetchConfig(): Promise<{ idUrl: string }> {
-  return api.get<{ idUrl: string }>("/config");
+export interface AuthConfig {
+  idUrl: string;
+  boardsUrl: string;
+  cardsUrl: string;
 }
 
-export async function fetchMe(timeZone?: string): Promise<{ user: UserPublic; idUrl: string }> {
+export async function fetchConfig(): Promise<AuthConfig> {
+  return api.get<AuthConfig>("/config");
+}
+
+export async function fetchMe(timeZone?: string): Promise<AuthConfig & { user: UserPublic }> {
   const qs = timeZone ? `?tz=${encodeURIComponent(timeZone)}` : "";
-  return api.get<{ user: UserPublic; idUrl: string }>(`/auth/me${qs}`);
+  return api.get<AuthConfig & { user: UserPublic }>(`/auth/me${qs}`);
 }
 
 export async function logout(): Promise<void> {

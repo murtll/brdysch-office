@@ -21,6 +21,8 @@ server:
     pullPolicy: IfNotPresent
   idServiceUrl: http://brdysch-id-server.brdysch-id.svc.cluster.local:3000
   idPublicUrl: https://id.brdysch.online
+  boardsPublicUrl: https://brdysch.online
+  cardsPublicUrl: https://cards.brdysch.online
   extraEnv: []
   extraEnvFrom: []
   podAnnotations: {}
